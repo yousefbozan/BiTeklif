@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /mechanics/{mechanicId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /users/{userId}/favoriteMechanics/{mechanicId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.mechanicId == mechanicId;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /serviceRequests/{requestId} {
+      allow create: if request.auth != null
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.status == 'submitted';
+      allow read: if request.auth != null
+        && (resource.data.userUid == request.auth.uid
+          || (request.auth.token.mechanicId != null
+            && resource.data.mechanicIds.hasAny([request.auth.token.mechanicId])));
+      allow update: if request.auth != null
+        && resource.data.userUid == request.auth.uid
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.status in ['submitted', 'offersReceived', 'accepted', 'cancelled']
+        && (request.resource.data.status != 'accepted'
+          || (request.resource.data.selectedOfferId != null
+            && get(/databases/$(database)/documents/serviceOffers/$(request.resource.data.selectedOfferId)).data.requestId == requestId));
+      allow delete: if request.auth != null && resource.data.userUid == request.auth.uid;
+    }
+
+    match /serviceOffers/{offerId} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/serviceRequests/$(resource.data.requestId)).data.userUid == request.auth.uid;
+      allow create, update: if request.auth != null
+        && request.auth.token.mechanicId != null
+        && request.auth.token.mechanicId == request.resource.data.mechanicId;
+      allow delete: if request.auth != null
+        && request.auth.token.mechanicId != null
+        && request.auth.token.mechanicId == resource.data.mechanicId;
+    }
+
+    match /valetReservations/{reservationId} {
+      allow create: if request.auth != null
+        && request.resource.data.userUid == request.auth.uid;
+      allow read: if request.auth != null
+        && (resource.data.userUid == request.auth.uid
+          || (request.auth.token.valetId != null
+            && resource.data.assigneeId == request.auth.token.valetId));
+      allow update: if request.auth != null
+        && ((resource.data.userUid == request.auth.uid
+          && request.resource.data.userUid == request.auth.uid)
+          || (request.auth.token.valetId != null
+            && resource.data.assigneeId == request.auth.token.valetId));
+      allow delete: if request.auth != null && resource.data.userUid == request.auth.uid;
+    }
+
+    match /transportReservations/{reservationId} {
+      allow create: if request.auth != null
+        && request.resource.data.userUid == request.auth.uid;
+      allow read, update, delete: if request.auth != null
+        && resource.data.userUid == request.auth.uid;
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read, delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.brand is string
+        && request.resource.data.model is string
+        && request.resource.data.modelYear is string
+        && request.resource.data.plate is string
+        && request.resource.data.fuelType is string
+        && request.resource.data.transmission is string
+        && request.resource.data.mileage is int
+        && request.resource.data.isDefault is bool;
+
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.brand is string
+        && request.resource.data.model is string
+        && request.resource.data.modelYear is string
+        && request.resource.data.plate is string
+        && request.resource.data.mileage is int
+        && request.resource.data.isDefault is bool;
+    }
+  }
+}
