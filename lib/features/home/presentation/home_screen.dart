@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
 
 import 'package:flutter/material.dart';
+import 'package:king_auto/features/valet/presentation/demo_valet_flow.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
@@ -201,42 +202,42 @@ class _HomeScreenState extends State<HomeScreen>
                           _ServiceTile(
                             icon: Icons.build_circle_outlined,
                             label: 'Oto Tamir',
-                            onTap: () => context.push('/screen/09'),
+                            onTap: () => context.push('/screen/07'),
                           ),
                           _ServiceTile(
                             icon: Icons.car_crash_outlined,
                             label: 'Kaporta & Boya',
-                            onTap: () => context.push('/screen/41'),
+                            onTap: () => context.push('/screen/07?mode=bodywork'),
                           ),
                           _ServiceTile(
                             icon: Icons.tire_repair_outlined,
                             label: 'Lastik',
-                            onTap: () => context.push('/screen/41'),
+                            onTap: () => context.push('/screen/07?mode=tires'),
                           ),
                           _ServiceTile(
                             icon: Icons.electric_bolt_rounded,
                             label: 'Oto Elektrik',
-                            onTap: () => context.push('/screen/41'),
+                            onTap: () => context.push('/screen/07?mode=electrical'),
                           ),
                           _ServiceTile(
                             icon: Icons.local_car_wash_outlined,
                             label: 'Oto Yıkama',
-                            onTap: () => context.push('/screen/15'),
+                            onTap: () => context.push('/screen/07?mode=wash'),
                           ),
                           _ServiceTile(
                             icon: Icons.local_shipping_outlined,
                             label: 'Çekici',
-                            onTap: () => context.push('/screen/14'),
+                            onTap: () => context.push('/screen/07?mode=towing'),
                           ),
                           _ServiceTile(
                             icon: Icons.fact_check_outlined,
                             label: 'Ekspertiz',
-                            onTap: () => context.push('/screen/17'),
+                            onTap: () => context.push('/screen/07?mode=inspection'),
                           ),
                           _ServiceTile(
                             icon: Icons.event_available_outlined,
                             label: 'Periyodik Bakım',
-                            onTap: () => context.push('/screen/09'),
+                            onTap: () => context.push('/screen/07?mode=maintenance'),
                           ),
                         ],
                       ),
@@ -298,7 +299,7 @@ class _HomeScreenState extends State<HomeScreen>
                             ),
                             const SizedBox(height: 16),
                             _ValetCard(
-                              onTap: () => context.push('/screen/11'),
+                              onTap: () => openDemoValet(context),
                             ),
                           ],
                         ),
@@ -610,53 +611,9 @@ class MechanicCardPreview extends StatelessWidget {
 
 class _ValetCard extends StatelessWidget {
   const _ValetCard({required this.onTap});
-
   final VoidCallback onTap;
-
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFEAF8FB),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: const Padding(
-          padding: EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Icon(Icons.key_rounded, color: AppColors.navy, size: 28),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sanayiye gitmek zorunda değilsiniz',
-                      style: TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Aracınızı kapınızdan alalım.',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.arrow_forward_rounded, color: AppColors.blue),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DemoHomeMobilityCards(onValetTap: onTap);
 }
 
 class _BottomNavigation extends StatelessWidget {

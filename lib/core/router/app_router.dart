@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
+import 'package:king_auto/features/valet/presentation/demo_valet_flow.dart';
 import 'package:king_auto/features/home/presentation/home_screen.dart';
 import 'package:king_auto/features/catalog/presentation/screen_catalog.dart';
 import 'package:king_auto/features/splash/presentation/splash_screen.dart';
@@ -149,7 +150,7 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/screen/21',
       name: 'screen_21',
-      builder: (context, state) => const RequestsScreen(),
+      builder: (context, state) => useDemoMobility ? const DemoRequestsScreen() : const RequestsScreen(),
     ),
     GoRoute(
       path: '/screen/11',
