@@ -31,6 +31,7 @@ import 'package:king_auto/features/vehicle/presentation/add_vehicle_screen.dart'
 import 'package:king_auto/features/vehicle/presentation/vehicle_selection_screen.dart';
 import 'package:king_auto/features/vehicle/presentation/vehicle_added_screen.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
+import 'package:king_auto/features/king_ai/presentation/king_ai_chat_screen.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/welcome',
@@ -59,6 +60,11 @@ final appRouter = GoRouter(
       path: '/',
       name: 'home',
       builder: (context, state) => const HomeScreen(),
+    ),
+    GoRoute(
+      path: '/king-ai',
+      name: 'king_ai',
+      builder: (context, state) => const KingAiChatScreen(),
     ),
     GoRoute(
       path: '/screen/01',

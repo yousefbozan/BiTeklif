@@ -88,6 +88,23 @@ service cloud.firestore {
         && request.resource.data.plate is string
         && request.resource.data.mileage is int
         && request.resource.data.isDefault is bool;
+
+      match /maintenance_records/{recordId} {
+        function vehicleOwner() {
+          return request.auth != null
+            && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.ownerUid == request.auth.uid;
+        }
+
+        allow read, delete: if vehicleOwner();
+        allow create, update: if vehicleOwner()
+          && request.resource.data.category is string
+          && request.resource.data.date is timestamp
+          && request.resource.data.mileage is int
+          && request.resource.data.description is string
+          && request.resource.data.serviceName is string
+          && request.resource.data.cost is number
+          && (request.resource.data.documentUrl == null || request.resource.data.documentUrl is string);
+      }
     }
   }
 }

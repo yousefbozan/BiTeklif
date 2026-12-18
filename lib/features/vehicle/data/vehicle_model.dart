@@ -15,6 +15,13 @@ class VehicleModel {
     this.imageUrl,
     this.createdAt,
     this.updatedAt,
+    this.lastMaintenanceDate,
+    this.lastMaintenanceMileage,
+    this.nextMaintenanceDate,
+    this.nextMaintenanceMileage,
+    this.inspectionDueDate,
+    this.insuranceDueDate,
+    this.cascoDueDate,
     required this.isDefault,
   });
 
@@ -31,6 +38,13 @@ class VehicleModel {
   final String? imageUrl;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final DateTime? lastMaintenanceDate;
+  final int? lastMaintenanceMileage;
+  final DateTime? nextMaintenanceDate;
+  final int? nextMaintenanceMileage;
+  final DateTime? inspectionDueDate;
+  final DateTime? insuranceDueDate;
+  final DateTime? cascoDueDate;
   final bool isDefault;
 
   factory VehicleModel.fromFirestore(
@@ -51,6 +65,13 @@ class VehicleModel {
       imageUrl: data['imageUrl'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
+      lastMaintenanceDate: (data['lastMaintenanceDate'] as Timestamp?)?.toDate(),
+      lastMaintenanceMileage: (data['lastMaintenanceMileage'] as num?)?.toInt(),
+      nextMaintenanceDate: (data['nextMaintenanceDate'] as Timestamp?)?.toDate(),
+      nextMaintenanceMileage: (data['nextMaintenanceMileage'] as num?)?.toInt(),
+      inspectionDueDate: (data['inspectionDueDate'] as Timestamp?)?.toDate(),
+      insuranceDueDate: (data['insuranceDueDate'] as Timestamp?)?.toDate(),
+      cascoDueDate: (data['cascoDueDate'] as Timestamp?)?.toDate(),
       isDefault: data['isDefault'] as bool? ?? false,
     );
   }
@@ -68,6 +89,13 @@ class VehicleModel {
       'engineSize': engineSize,
       'imageUrl': imageUrl,
       'isDefault': isDefault,
+      'lastMaintenanceDate': lastMaintenanceDate == null ? null : Timestamp.fromDate(lastMaintenanceDate!),
+      'lastMaintenanceMileage': lastMaintenanceMileage,
+      'nextMaintenanceDate': nextMaintenanceDate == null ? null : Timestamp.fromDate(nextMaintenanceDate!),
+      'nextMaintenanceMileage': nextMaintenanceMileage,
+      'inspectionDueDate': inspectionDueDate == null ? null : Timestamp.fromDate(inspectionDueDate!),
+      'insuranceDueDate': insuranceDueDate == null ? null : Timestamp.fromDate(insuranceDueDate!),
+      'cascoDueDate': cascoDueDate == null ? null : Timestamp.fromDate(cascoDueDate!),
     };
   }
 
@@ -85,6 +113,13 @@ class VehicleModel {
     String? imageUrl,
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? lastMaintenanceDate,
+    int? lastMaintenanceMileage,
+    DateTime? nextMaintenanceDate,
+    int? nextMaintenanceMileage,
+    DateTime? inspectionDueDate,
+    DateTime? insuranceDueDate,
+    DateTime? cascoDueDate,
     bool? isDefault,
   }) {
     return VehicleModel(
@@ -101,6 +136,13 @@ class VehicleModel {
       imageUrl: imageUrl ?? this.imageUrl,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      lastMaintenanceDate: lastMaintenanceDate ?? this.lastMaintenanceDate,
+      lastMaintenanceMileage: lastMaintenanceMileage ?? this.lastMaintenanceMileage,
+      nextMaintenanceDate: nextMaintenanceDate ?? this.nextMaintenanceDate,
+      nextMaintenanceMileage: nextMaintenanceMileage ?? this.nextMaintenanceMileage,
+      inspectionDueDate: inspectionDueDate ?? this.inspectionDueDate,
+      insuranceDueDate: insuranceDueDate ?? this.insuranceDueDate,
+      cascoDueDate: cascoDueDate ?? this.cascoDueDate,
       isDefault: isDefault ?? this.isDefault,
     );
   }

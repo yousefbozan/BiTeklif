@@ -75,6 +75,26 @@ class VehicleRepository {
     await FirebaseFirestore.instance.collection('vehicles').doc(vehicleId).update({'mileage': mileage, 'updatedAt': FieldValue.serverTimestamp()});
   }
 
+  Future<void> updateHealthSchedule({
+    required String vehicleId,
+    DateTime? nextMaintenanceDate,
+    int? nextMaintenanceMileage,
+    DateTime? inspectionDueDate,
+    DateTime? insuranceDueDate,
+    DateTime? cascoDueDate,
+  }) async {
+    _requireReady();
+    await _ownedVehicle(vehicleId);
+    await FirebaseFirestore.instance.collection('vehicles').doc(vehicleId).update({
+      'nextMaintenanceDate': nextMaintenanceDate == null ? null : Timestamp.fromDate(nextMaintenanceDate),
+      'nextMaintenanceMileage': nextMaintenanceMileage,
+      'inspectionDueDate': inspectionDueDate == null ? null : Timestamp.fromDate(inspectionDueDate),
+      'insuranceDueDate': insuranceDueDate == null ? null : Timestamp.fromDate(insuranceDueDate),
+      'cascoDueDate': cascoDueDate == null ? null : Timestamp.fromDate(cascoDueDate),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<void> deleteVehicle(String vehicleId) async {
     _requireReady();
     await _ownedVehicle(vehicleId);

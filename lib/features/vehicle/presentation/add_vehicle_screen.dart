@@ -85,6 +85,13 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
         engineSize: _engineController.text.trim().isEmpty
             ? null
             : _engineController.text.trim(),
+        lastMaintenanceDate: widget.vehicle?.lastMaintenanceDate,
+        lastMaintenanceMileage: widget.vehicle?.lastMaintenanceMileage,
+        nextMaintenanceDate: widget.vehicle?.nextMaintenanceDate,
+        nextMaintenanceMileage: widget.vehicle?.nextMaintenanceMileage,
+        inspectionDueDate: widget.vehicle?.inspectionDueDate,
+        insuranceDueDate: widget.vehicle?.insuranceDueDate,
+        cascoDueDate: widget.vehicle?.cascoDueDate,
         isDefault: _isDefault,
       );
       if (widget.vehicle == null) {

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
+import 'package:king_auto/features/vehicle/presentation/maintenance_passport_card.dart';
 
 class VehicleDetailsScreen extends StatefulWidget {
   const VehicleDetailsScreen({super.key, this.vehicle});
@@ -208,6 +209,15 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     label: 'Motor',
                     value: vehicle.engineSize!,
                   ),
+                MaintenancePassportCard(
+                  vehicleId: vehicle.id,
+                  currentMileage: vehicle.mileage,
+                  nextMaintenanceDate: vehicle.nextMaintenanceDate,
+                  nextMaintenanceMileage: vehicle.nextMaintenanceMileage,
+                  inspectionDueDate: vehicle.inspectionDueDate,
+                  insuranceDueDate: vehicle.insuranceDueDate,
+                  cascoDueDate: vehicle.cascoDueDate,
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _mileageController,

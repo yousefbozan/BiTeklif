@@ -252,6 +252,15 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                   SliverToBoxAdapter(
                     child: _entrance(
+                      4,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                        child: _KingAiShortcut(onTap: () => context.push('/king-ai')),
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: _entrance(
                       5,
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
@@ -378,7 +387,7 @@ class _VehicleCardContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 210,
+      height: 224,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -458,6 +467,13 @@ class _VehicleCardContent extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
+                      if (vehicle?.nextMaintenanceDate != null || vehicle?.nextMaintenanceMileage != null) ...[
+                        const SizedBox(height: 7),
+                        Text(
+                          'Sonraki bakım: ${vehicle?.nextMaintenanceDate == null ? '' : '${vehicle!.nextMaintenanceDate!.day}.${vehicle.nextMaintenanceDate!.month}.${vehicle.nextMaintenanceDate!.year}'}${vehicle?.nextMaintenanceMileage == null ? '' : ' • ${vehicle!.nextMaintenanceMileage} km'}',
+                          style: const TextStyle(color: Color(0xFF94E7F2), fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -522,6 +538,39 @@ class _ServiceTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _KingAiShortcut extends StatelessWidget {
+  const _KingAiShortcut({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: Row(children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(color: const Color(0xFFEAF1FF), borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.auto_awesome_rounded, color: AppColors.blue),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('King AI', style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w800)),
+                SizedBox(height: 4),
+                Text('Aracınız için kişisel asistan', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              ])),
+              const Icon(Icons.arrow_forward_rounded, color: AppColors.blue, size: 19),
+            ]),
+          ),
+        ),
+      );
 }
 
 class MechanicCardPreview extends StatelessWidget {
