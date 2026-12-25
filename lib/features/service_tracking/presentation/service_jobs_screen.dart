@@ -16,13 +16,16 @@ class ServiceJobsScreen extends StatelessWidget {
       body: StreamBuilder<List<ServiceJobModel>>(
         stream: ServiceTrackingRepository().watchJobs(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return _Message(message: snapshot.error.toString());
+          }
           final jobs = snapshot.data ?? const <ServiceJobModel>[];
-          if (jobs.isEmpty)
+          if (jobs.isEmpty) {
             return const _Message(message: 'Aktif servis kaydınız bulunmuyor.');
+          }
           return ListView(padding: const EdgeInsets.all(20), children: [
             for (final job in jobs)
               Card(

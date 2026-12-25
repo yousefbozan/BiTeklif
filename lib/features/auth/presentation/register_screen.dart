@@ -1,8 +1,11 @@
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/supabase/supabase_config.dart';
 import 'package:king_auto/features/auth/data/auth_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -20,14 +23,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _passwordAgainController = TextEditingController();
   final _authRepository = AuthRepository();
+  StreamSubscription<AuthState>? _authSubscription;
   bool _obscurePassword = true;
   bool _obscurePasswordAgain = true;
   bool _acceptedTerms = false;
   bool _loading = false;
   String? _error;
+  String? _success;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSubscription = SupabaseConfig.client?.auth.onAuthStateChange.listen(
+      (state) {
+        if (state.event == AuthChangeEvent.signedIn && mounted) {
+          context.go('/');
+        }
+      },
+      onError: (Object error) {
+        if (mounted) {
+          setState(() => _error = _authRepository.turkishAuthError(error));
+        }
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _authSubscription?.cancel();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
@@ -35,15 +58,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _passwordController.dispose();
     _passwordAgainController.dispose();
     super.dispose();
-  }
-
-  bool get _firebaseConfigured {
-    try {
-      Firebase.app();
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   Future<void> _submit() async {
@@ -57,16 +71,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _success = null;
     });
-    if (!_firebaseConfigured) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      if (!mounted) return;
-      setState(() => _loading = false);
-      context.go('/');
-      return;
-    }
     try {
-      await _authRepository.register(
+      final response = await _authRepository.register(
         firstName: _firstNameController.text,
         lastName: _lastNameController.text,
         email: _emailController.text,
@@ -74,7 +82,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: _passwordController.text,
       );
       if (!mounted) return;
-      context.go('/');
+      if (response.session == null) {
+        setState(() => _success =
+            'Hesabınızı etkinleştirmek için e-posta adresinizi doğrulayın.');
+      } else {
+        context.go('/');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _authRepository.turkishAuthError(error));
@@ -88,17 +101,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _loading = true;
       _error = null;
     });
-    if (!_firebaseConfigured) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      if (!mounted) return;
-      setState(() => _loading = false);
-      context.go('/');
-      return;
-    }
     try {
-      final credential = await _authRepository.signInWithGoogle();
-      if (!mounted || credential == null) return;
-      context.go('/');
+      final started = await _authRepository.signInWithGoogle();
+      if (!started && mounted) {
+        setState(() => _error = 'Google ile kayıt başlatılamadı.');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _authRepository.turkishAuthError(error));
@@ -286,6 +293,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     _error!,
                     style: const TextStyle(
                       color: Color(0xFFDC2626),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                if (_success != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _success!,
+                    style: const TextStyle(
+                      color: AppColors.success,
                       fontSize: 13,
                     ),
                   ),

@@ -4,7 +4,7 @@
 -- every authorization assertion below switches to anon/authenticated and
 -- verifies that the effective role does not have BYPASSRLS.
 begin;
-select plan(149);
+select plan(151);
 
 -- Catalog/schema checks (one assertion each).
 select has_table('public', 'profiles', 'profiles table exists');
@@ -70,7 +70,7 @@ select ok((select allowed_mime_types @> array['application/pdf','image/jpeg','im
 -- not businesses. Explicit IDs plus this outer rollback make the test rerunnable.
 insert into auth.users(id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
 values
-  ('10000000-0000-0000-0000-000000000001', 'authenticated', 'authenticated', 'target-a@example.test', '', now(), '{"provider":"email","providers":["email"]}', '{"first_name":"Test A"}'),
+  ('10000000-0000-0000-0000-000000000001', 'authenticated', 'authenticated', 'target-a@example.test', '', now(), '{"provider":"email","providers":["email"]}', '{"first_name":"Test A","last_name":"User","phone":"+905550000001"}'),
   ('10000000-0000-0000-0000-000000000002', 'authenticated', 'authenticated', 'target-b@example.test', '', now(), '{"provider":"email","providers":["email"]}', '{"first_name":"Test B"}'),
   ('10000000-0000-0000-0000-000000000003', 'authenticated', 'authenticated', 'target-c@example.test', '', now(), '{"provider":"email","providers":["email"]}', '{"first_name":"Test C"}'),
   ('10000000-0000-0000-0000-000000000004', 'authenticated', 'authenticated', 'target-d@example.test', '', now(), '{"provider":"email","providers":["email"]}', '{"first_name":"Test D"}')
@@ -178,6 +178,7 @@ select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001
 select is(current_user::text, 'authenticated', 'authorization checks execute as authenticated');
 select ok(not (select rolsuper or rolbypassrls from pg_roles where rolname = current_user), 'authenticated test role is neither superuser nor BYPASSRLS');
 select is((select count(*)::integer from public.profiles where id = auth.uid()), 1, 'A can read their own profile');
+select is((select concat_ws('|', first_name, last_name, phone) from public.profiles where id = auth.uid()), 'Test A|User|+905550000001', 'Auth metadata initializes the private profile fields');
 update public.profiles set first_name = 'A Updated' where id = auth.uid();
 select is((select first_name from public.profiles where id = auth.uid()), 'A Updated', 'A can update allowed fields on their own profile');
 select is((select count(*)::integer from public.profiles where id = '10000000-0000-0000-0000-000000000002'), 0, 'A cannot read B profile');
@@ -232,6 +233,7 @@ select throws_ok($$select public.accept_business_invitation('20000000-0000-0000-
 
 -- B is not yet a member of business A; public listing data is distinct from private data.
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select set_config('request.jwt.claims', '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","business_id":"20000000-0000-0000-0000-000000000001"}', true);
 select is((select count(*)::integer from public.businesses where id = '20000000-0000-0000-0000-000000000001'), 1, 'active business listing remains public by design');
 select is((select count(*)::integer from public.business_private_details where business_id = '20000000-0000-0000-0000-000000000001'), 0, 'non-member B cannot read private business A details');
 select is((select count(*)::integer from public.vehicles where id = '30000000-0000-0000-0000-000000000001'), 0, 'B cannot read A vehicle');
@@ -239,9 +241,11 @@ select is((select count(*)::integer from public.maintenance_records where vehicl
 select is((select count(*)::integer from public.service_requests where id = '80000000-0000-0000-0000-000000000001'), 0, 'B cannot read A service request');
 select is((select count(*)::integer from public.service_request_business_matches where request_id = '80000000-0000-0000-0000-000000000001'), 0, 'B cannot see match data before business membership');
 select is((select count(*)::integer from public.service_requests where id = '80000000-0000-0000-0000-000000000004'), 0, 'B cannot see a submitted request before its business is matched');
+select is((select count(*)::integer from public.service_jobs where id = '90000000-0000-0000-0000-000000000001'), 0, 'client-supplied business_id claim does not grant access to service jobs');
 select throws_ok($$select public.invite_business_member('20000000-0000-0000-0000-000000000001', auth.uid(), 'admin')$$, 'P0001', 'Business administrator access required', 'non-member cannot invite themselves as an administrator');
 select is((select count(*)::integer from public.business_members where business_id = '20000000-0000-0000-0000-000000000001' and user_id = auth.uid()), 0, 'B has no business A membership before invitation');
 update public.service_requests set description = 'tampered' where id = '80000000-0000-0000-0000-000000000001';
+select set_config('request.jwt.claims', '', true);
 reset role;
 select is((select description from public.service_requests where id = '80000000-0000-0000-0000-000000000001'), 'A service request', 'B non-owner cannot modify A service request');
 set local role authenticated;

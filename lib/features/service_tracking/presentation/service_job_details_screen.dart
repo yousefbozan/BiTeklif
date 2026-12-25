@@ -29,11 +29,13 @@ class ServiceJobDetailsScreen extends StatelessWidget {
           if (jobSnapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (jobSnapshot.hasError)
+          if (jobSnapshot.hasError) {
             return Center(child: Text(jobSnapshot.error.toString()));
+          }
           final job = jobSnapshot.data;
-          if (job == null)
+          if (job == null) {
             return const Center(child: Text('Servis kaydı bulunamadı.'));
+          }
           return StreamBuilder<List<ServiceJobStatusEvent>>(
             stream: repository.watchHistory(jobId),
             builder: (context, historySnapshot) {
@@ -109,9 +111,10 @@ class ServiceJobDetailsScreen extends StatelessWidget {
             const SnackBar(content: Text('Teslim bilgisi onaylandı.')));
       }
     } catch (error) {
-      if (context.mounted)
+      if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     }
   }
 }

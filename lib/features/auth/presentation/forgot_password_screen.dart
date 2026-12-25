@@ -1,4 +1,3 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
@@ -25,15 +24,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  bool get _firebaseConfigured {
-    try {
-      Firebase.app();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
@@ -41,16 +31,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _error = null;
       _success = null;
     });
-    if (!_firebaseConfigured) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _success =
-            'Şifre sıfırlama bağlantısı geçici olarak e-posta adresinize gönderildi.';
-      });
-      return;
-    }
     try {
       await _authRepository.sendPasswordResetEmail(_emailController.text);
       if (!mounted) return;

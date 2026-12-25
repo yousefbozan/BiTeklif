@@ -135,12 +135,15 @@ class _PartnerServiceState extends State<PartnerServiceScreen> {
                 int.parse(_time.substring(0, 2)))
             .toIso8601String()
       };
-      if (widget.type == PartnerServiceType.towing)
+      if (widget.type == PartnerServiceType.towing) {
         await _repository.createTowingRequest(values);
-      if (widget.type == PartnerServiceType.carWash)
+      }
+      if (widget.type == PartnerServiceType.carWash) {
         await _repository.createCarWashReservation(values);
-      if (widget.type == PartnerServiceType.inspection)
+      }
+      if (widget.type == PartnerServiceType.inspection) {
         await _repository.createInspectionRequest(values);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Talebiniz Supabase’e gönderildi.')));

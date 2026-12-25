@@ -1,117 +1,105 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/supabase/supabase_config.dart';
 
 class AuthRepository {
-  AuthRepository();
+  AuthRepository({SupabaseClient? client}) : _client = client;
 
-  FirebaseAuth get _auth => FirebaseAuth.instance;
-  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
+  static const redirectUri = 'sanai360://auth-callback/auth/callback';
 
-  Stream<User?> get authStateChanges => _auth.authStateChanges();
+  final SupabaseClient? _client;
 
-  Future<UserCredential> signIn({
+  SupabaseClient get _auth {
+    final client = _client ?? SupabaseConfig.client;
+    if (client == null) {
+      throw StateError('Supabase yapılandırması eksik.');
+    }
+    return client;
+  }
+
+  Stream<AuthState> get authStateChanges => _auth.auth.onAuthStateChange;
+
+  String? get currentUid => _auth.auth.currentUser?.id;
+
+  Future<AuthResponse> signIn({
     required String email,
     required String password,
   }) {
-    return _auth.signInWithEmailAndPassword(
+    return _auth.auth.signInWithPassword(
       email: email.trim(),
       password: password,
     );
   }
 
-  Future<UserCredential> register({
+  Future<AuthResponse> register({
     required String firstName,
     required String lastName,
     required String email,
     required String phone,
     required String password,
   }) async {
-    final credential = await _auth.createUserWithEmailAndPassword(
+    return _auth.auth.signUp(
       email: email.trim(),
       password: password,
-    );
-
-    final user = credential.user;
-    if (user != null) {
-      await user.updateDisplayName('$firstName $lastName');
-      await _firestore.collection('users').doc(user.uid).set({
-        'firstName': firstName.trim(),
-        'lastName': lastName.trim(),
-        'email': email.trim(),
+      emailRedirectTo: redirectUri,
+      data: {
+        'first_name': firstName.trim(),
+        'last_name': lastName.trim(),
         'phone': phone.trim(),
-        'role': 'customer',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    }
-
-    return credential;
+      },
+    );
   }
 
   Future<void> sendPasswordResetEmail(String email) {
-    return _auth.sendPasswordResetEmail(email: email.trim());
+    return _auth.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: 'sanai360://auth-callback/auth/update-password',
+    );
   }
 
-  Future<UserCredential?> signInWithGoogle() async {
-    if (kIsWeb) {
-      final provider = GoogleAuthProvider();
-      return _auth.signInWithPopup(provider);
-    }
+  Future<void> updatePassword(String password) async {
+    await _auth.auth.updateUser(UserAttributes(password: password));
+  }
 
-    final googleUser = await GoogleSignIn().signIn();
-    if (googleUser == null) return null;
-
-    final googleAuth = await googleUser.authentication;
-    final credential = GoogleAuthProvider.credential(
-      idToken: googleAuth.idToken,
-      accessToken: googleAuth.accessToken,
+  Future<bool> signInWithGoogle() {
+    return _auth.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: redirectUri,
     );
-    final userCredential = await _auth.signInWithCredential(credential);
-    final user = userCredential.user;
-    if (user != null) {
-      await _firestore.collection('users').doc(user.uid).set({
-        'firstName': user.displayName?.split(' ').first,
-        'lastName': user.displayName?.split(' ').skip(1).join(' '),
-        'email': user.email,
-        'phone': user.phoneNumber,
-        'role': 'customer',
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    }
-    return userCredential;
   }
 
   Future<void> signOut() async {
-    await GoogleSignIn().signOut();
-    await _auth.signOut();
+    await _auth.auth.signOut();
   }
 
   String turkishAuthError(Object error) {
-    if (error is! FirebaseAuthException) {
-      return 'İşlem yapılamadı. Lütfen tekrar deneyin.';
+    if (error is AuthRetryableFetchException) {
+      return 'İnternet bağlantınızı kontrol edin.';
     }
-
-    switch (error.code) {
-      case 'invalid-email':
-        return 'Geçerli bir e-posta adresi girin.';
-      case 'user-disabled':
-        return 'Bu hesap devre dışı bırakılmış.';
-      case 'user-not-found':
-        return 'Bu e-posta adresiyle kayıtlı kullanıcı bulunamadı.';
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'E-posta adresi veya şifre hatalı.';
-      case 'email-already-in-use':
-        return 'Bu e-posta adresi zaten kayıtlı.';
-      case 'weak-password':
-        return 'Şifre en az 6 karakter olmalıdır.';
-      case 'too-many-requests':
-        return 'Çok fazla deneme yapıldı. Daha sonra tekrar deneyin.';
-      case 'network-request-failed':
-        return 'İnternet bağlantınızı kontrol edin.';
-      default:
-        return 'İşlem sırasında bir hata oluştu.';
+    if (error is AuthException) {
+      switch (error.code) {
+        case 'invalid_credentials':
+        case 'invalid_grant':
+          return 'E-posta adresi veya şifre hatalı.';
+        case 'user_already_exists':
+        case 'email_exists':
+          return 'Bu e-posta adresi zaten kayıtlı.';
+        case 'weak_password':
+          return 'Şifre en az 6 karakter olmalıdır.';
+        case 'email_not_confirmed':
+          return 'Devam etmek için e-posta adresinizi doğrulayın.';
+        case 'over_email_send_rate_limit':
+        case 'over_request_rate_limit':
+          return 'Çok fazla deneme yapıldı. Daha sonra tekrar deneyin.';
+        case 'signup_disabled':
+          return 'Yeni hesap oluşturma şu anda kullanılamıyor.';
+        default:
+          return 'İşlem sırasında bir hata oluştu.';
+      }
     }
+    if (error is StateError) {
+      return error.message.toString();
+    }
+    return 'İşlem sırasında bir hata oluştu.';
   }
 }

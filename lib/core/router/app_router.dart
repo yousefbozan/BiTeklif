@@ -27,6 +27,7 @@ import 'package:king_auto/features/service_tracking/presentation/service_jobs_sc
 import 'package:king_auto/features/service_tracking/presentation/service_job_details_screen.dart';
 import 'package:king_auto/features/auth/presentation/register_screen.dart';
 import 'package:king_auto/features/auth/presentation/forgot_password_screen.dart';
+import 'package:king_auto/features/auth/presentation/password_recovery_screen.dart';
 import 'package:king_auto/features/vehicle/presentation/add_vehicle_screen.dart';
 import 'package:king_auto/features/vehicle/presentation/vehicle_selection_screen.dart';
 import 'package:king_auto/features/vehicle/presentation/vehicle_added_screen.dart';
@@ -55,6 +56,16 @@ final appRouter = GoRouter(
       path: '/auth/forgot',
       name: 'auth_forgot',
       builder: (context, state) => const ForgotPasswordScreen(),
+    ),
+    GoRoute(
+      path: '/auth/callback',
+      name: 'auth_callback',
+      builder: (context, state) => const AuthCallbackScreen(),
+    ),
+    GoRoute(
+      path: '/auth/update-password',
+      name: 'auth_update_password',
+      builder: (context, state) => const PasswordRecoveryScreen(),
     ),
     GoRoute(
       path: '/',

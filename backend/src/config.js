@@ -24,7 +24,8 @@ export const config = Object.freeze({
   aiProvider: process.env.AI_PROVIDER || 'groq',
   groqApiKey: process.env.GROQ_API_KEY ?? '',
   groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-  firebaseProjectId: process.env.FIREBASE_PROJECT_ID ?? '',
+  supabaseUrl: process.env.SUPABASE_URL ?? '',
+  supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || '',
   port: Number.parseInt(process.env.PORT || '8080', 10),
   timeoutMs: Number.parseInt(process.env.REQUEST_TIMEOUT_MS || '30000', 10),
 });

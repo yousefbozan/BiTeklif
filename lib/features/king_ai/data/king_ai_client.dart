@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../../core/supabase/supabase_config.dart';
 
 class KingAiClient {
-  KingAiClient({HttpClient? httpClient}) : _httpClient = httpClient ?? HttpClient();
+  KingAiClient({HttpClient? httpClient})
+      : _httpClient = httpClient ?? HttpClient();
 
   static const _baseUrl = String.fromEnvironment('KING_AI_BACKEND_URL');
   final HttpClient _httpClient;
@@ -14,17 +15,26 @@ class KingAiClient {
     if (_baseUrl.isEmpty) {
       throw const KingAiException('King AI sunucu adresi yapılandırılmamış.');
     }
-    final User? user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw const KingAiException('Supabase yapılandırması eksik.');
+    }
+    var session = client.auth.currentSession;
+    if (session == null) {
       throw const KingAiException('King AI için önce hesabınıza giriş yapın.');
     }
-    final token = await user.getIdToken();
+    if (session.isExpired) {
+      final response = await client.auth.refreshSession();
+      session = response.session;
+    }
+    final token = session?.accessToken;
     if (token == null || token.isEmpty) {
-      throw const KingAiException('Oturum doğrulanamadı. Lütfen yeniden giriş yapın.');
+      throw const KingAiException('King AI için önce hesabınıza giriş yapın.');
     }
 
     final uri = Uri.parse('$_baseUrl/v1/chat');
-    final request = await _httpClient.postUrl(uri).timeout(const Duration(seconds: 10));
+    final request =
+        await _httpClient.postUrl(uri).timeout(const Duration(seconds: 10));
     request.headers
       ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
       ..contentType = ContentType.json
@@ -36,11 +46,14 @@ class KingAiClient {
       await response.drain<void>();
       switch (response.statusCode) {
         case HttpStatus.unauthorized:
-          throw const KingAiException('Oturum doğrulanamadı. Lütfen yeniden giriş yapın.');
+          throw const KingAiException(
+              'Oturum doğrulanamadı. Lütfen yeniden giriş yapın.');
         case HttpStatus.tooManyRequests:
-          throw const KingAiException('Çok fazla istek gönderildi. Biraz sonra tekrar deneyin.');
+          throw const KingAiException(
+              'Çok fazla istek gönderildi. Biraz sonra tekrar deneyin.');
         default:
-          throw const KingAiException('King AI şu anda yanıt veremiyor. Lütfen tekrar deneyin.');
+          throw const KingAiException(
+              'King AI şu anda yanıt veremiyor. Lütfen tekrar deneyin.');
       }
     }
 
@@ -57,7 +70,8 @@ class KingAiClient {
           if (!data.startsWith('{')) continue;
           final event = jsonDecode(data) as Map<String, dynamic>;
           if (event['error'] != null) {
-            throw const KingAiException('King AI bağlantısında bir hata oluştu.');
+            throw const KingAiException(
+                'King AI bağlantısında bir hata oluştu.');
           }
           final delta = event['delta'];
           if (delta is String && delta.isNotEmpty) yield delta;
@@ -66,7 +80,8 @@ class KingAiClient {
         }
       }
     } on TimeoutException {
-      throw const KingAiException('King AI yanıt süresi doldu. Tekrar deneyin.');
+      throw const KingAiException(
+          'King AI yanıt süresi doldu. Tekrar deneyin.');
     } on FormatException {
       throw const KingAiException('King AI yanıtı okunamadı.');
     }

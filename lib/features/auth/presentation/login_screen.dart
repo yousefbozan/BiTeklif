@@ -1,8 +1,11 @@
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/supabase/supabase_config.dart';
 import 'package:king_auto/features/auth/data/auth_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,25 +19,35 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _authRepository = AuthRepository();
+  StreamSubscription<AuthState>? _authSubscription;
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _loading = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _authSubscription = SupabaseConfig.client?.auth.onAuthStateChange.listen(
+      (state) {
+        if (state.event == AuthChangeEvent.signedIn && mounted) {
+          context.go('/');
+        }
+      },
+      onError: (Object error) {
+        if (mounted) {
+          setState(() => _error = _authRepository.turkishAuthError(error));
+        }
+      },
+    );
+  }
+
+  @override
   void dispose() {
+    _authSubscription?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
-  }
-
-  bool get _firebaseConfigured {
-    try {
-      Firebase.app();
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   Future<void> _submit() async {
@@ -43,13 +56,6 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _error = null;
     });
-    if (!_firebaseConfigured) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      if (!mounted) return;
-      setState(() => _loading = false);
-      context.go('/');
-      return;
-    }
     try {
       await _authRepository.signIn(
         email: _emailController.text,
@@ -70,17 +76,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _error = null;
     });
-    if (!_firebaseConfigured) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      if (!mounted) return;
-      setState(() => _loading = false);
-      context.go('/');
-      return;
-    }
     try {
-      final credential = await _authRepository.signInWithGoogle();
-      if (!mounted || credential == null) return;
-      context.go('/');
+      final started = await _authRepository.signInWithGoogle();
+      if (!started && mounted) {
+        setState(() => _error = 'Google ile giriş başlatılamadı.');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _authRepository.turkishAuthError(error));

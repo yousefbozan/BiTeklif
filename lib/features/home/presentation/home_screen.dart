@@ -386,6 +386,14 @@ class _VehicleCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final nextMaintenanceDate = vehicle?.nextMaintenanceDate;
+    final nextMaintenanceMileage = vehicle?.nextMaintenanceMileage;
+    final maintenanceDetails = [
+      if (nextMaintenanceDate != null)
+        '${nextMaintenanceDate.day}.${nextMaintenanceDate.month}.${nextMaintenanceDate.year}',
+      if (nextMaintenanceMileage != null) '$nextMaintenanceMileage km',
+    ];
+
     return Container(
       height: 224,
       padding: const EdgeInsets.all(18),
@@ -467,10 +475,10 @@ class _VehicleCardContent extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
-                      if (vehicle?.nextMaintenanceDate != null || vehicle?.nextMaintenanceMileage != null) ...[
+                      if (maintenanceDetails.isNotEmpty) ...[
                         const SizedBox(height: 7),
                         Text(
-                          'Sonraki bakım: ${vehicle?.nextMaintenanceDate == null ? '' : '${vehicle!.nextMaintenanceDate!.day}.${vehicle.nextMaintenanceDate!.month}.${vehicle.nextMaintenanceDate!.year}'}${vehicle?.nextMaintenanceMileage == null ? '' : ' • ${vehicle!.nextMaintenanceMileage} km'}',
+                          'Sonraki bakım: ${maintenanceDetails.join(' • ')}',
                           style: const TextStyle(color: Color(0xFF94E7F2), fontSize: 11, fontWeight: FontWeight.w700),
                         ),
                       ],

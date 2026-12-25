@@ -1,7 +1,10 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
-import { verifyFirebaseIdToken } from './firebase_token_verifier.js';
+import {
+  SupabaseAuthVerificationError,
+  verifySupabaseAccessToken,
+} from './supabase_token_verifier.js';
 import { createAIProvider } from './provider_factory.js';
 
 const provider = createAIProvider({
@@ -39,7 +42,7 @@ function validateMessages(messages) {
 
 export function createAiServer({
   aiProvider = provider,
-  tokenVerifier = verifyFirebaseIdToken,
+  tokenVerifier = verifySupabaseAccessToken,
   settings = config,
 } = {}) {
   const rateBuckets = new Map();
@@ -60,14 +63,25 @@ export function createAiServer({
       return json(res, 200, {
         status: 'ok',
         providerConfigured: aiProvider.isConfigured,
-        authConfigured: Boolean(settings.firebaseProjectId),
+        authConfigured: Boolean(settings.supabaseUrl && settings.supabasePublishableKey),
       });
     }
     if (req.method !== 'POST' || req.url !== '/v1/chat') return json(res, 404, { error: 'not_found' });
 
+    if (!settings.supabaseUrl || !settings.supabasePublishableKey) {
+      return json(res, 503, { error: 'auth_not_configured' });
+    }
     const authorization = req.headers.authorization || '';
     const match = authorization.match(/^Bearer (.+)$/i);
-    const identity = match && await tokenVerifier(match[1], settings.firebaseProjectId);
+    let identity;
+    try {
+      identity = match && await tokenVerifier(match[1], settings);
+    } catch (error) {
+      if (error instanceof SupabaseAuthVerificationError) {
+        return json(res, 503, { error: 'auth_verifier_unavailable' });
+      }
+      throw error;
+    }
     if (!identity) return json(res, 401, { error: 'unauthorized' });
     if (!withinRateLimit(identity.uid)) return json(res, 429, { error: 'rate_limited' });
 

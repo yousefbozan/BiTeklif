@@ -11,9 +11,9 @@ Ekranlar gerçek Flutter widget’larıyla oluşturuldu. Figma ekran görüntül
 ## Supabase
 
 - `supabase_flutter` bağımlılığı eklendi.
-- Supabase başlatması yalnızca `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...` verildiğinde yapılır.
+- Supabase başlatması yalnızca Supabase URL ve publishable key build-time tanımlandığında yapılır.
 - Service Role Key mobil uygulamaya eklenmedi.
-- Firebase mevcut çalışan modüller bozulmaması için kaldırılmadı.
+- Flutter giriş/kayıt/parola akışlarında tek kimlik Supabase Auth'tur. Firebase UID eşlemesi yapılmaz; Firebase Firestore kullanan eski modüller ayrı veri geçişi gerektirir.
 - Migration: `supabase/migrations/202612070001_partner_services.sql`
 - Tablolar: towing requests/providers/offers, car wash businesses/services/reservations, inspection valet requests, valet assignments, handover records, photos ve notifications.
 - RLS politikaları kullanıcı kayıtlarını kullanıcı kimliğiyle sınırlar; sağlayıcı/işletme yazma işlemleri için rol claim’leri ve ayrı backend/Edge Function gereklidir.
@@ -21,8 +21,8 @@ Ekranlar gerçek Flutter widget’larıyla oluşturuldu. Figma ekran görüntül
 
 ## Eksik yapılandırmalar
 
-- Gerçek Supabase URL ve anon key verilmedi.
-- Supabase Auth mevcut Firebase Auth ile otomatik eşlenmez; partner ekranları Supabase oturumu ister.
+- Production Supabase'e bağlanılmamalı; migration ve RLS doğrulaması izole yerel yığında yapılmalıdır.
+- Partner ekranları Supabase Auth oturumu ve karşılık gelen yerel şema/migration'ları gerektirir.
 - Harita/geolocator, Storage/image picker ve FCM mevcut değil.
 - Gerçek sağlayıcı, fiyat, sürücü ve konum verisi gösterilmez.
 - İşletme ve yönetici panelleri bu aşamada yapılmadı.
@@ -35,7 +35,7 @@ Yeni Dart dosyalarında VS Code problem taraması temizdir. Ortamda Flutter SDK 
 
 ```powershell
 flutter pub get
-flutter run --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
+flutter run --dart-define-from-file=app.local.json
 ```
 
 Service Role Key kesinlikle kullanılmamalıdır.
