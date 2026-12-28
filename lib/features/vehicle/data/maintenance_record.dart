@@ -36,4 +36,40 @@ class MaintenanceRecord {
       documentUrl: data['documentUrl'] as String?,
     );
   }
+
+  factory MaintenanceRecord.fromSupabaseMap(Map<String, dynamic> data) {
+    return MaintenanceRecord(
+      id: data['id'] as String? ?? '',
+      category: data['category'] as String? ?? 'Periyodik bakım',
+      date: DateTime.tryParse(data['serviced_at'] as String? ?? '') ??
+          DateTime.now(),
+      mileage: (data['mileage'] as num?)?.toInt() ?? 0,
+      description: data['description'] as String? ?? '',
+      serviceName: data['service_provider_name'] as String? ?? '',
+      cost: (data['cost'] as num?)?.toDouble() ?? 0,
+      documentUrl: null,
+    );
+  }
+
+  static Map<String, dynamic> toSupabaseInsertMap({
+    required String vehicleId,
+    required String category,
+    required DateTime date,
+    required int mileage,
+    required String description,
+    required String serviceName,
+    required double cost,
+  }) {
+    final cleanProvider = serviceName.trim();
+    return {
+      'vehicle_id': vehicleId,
+      'category': category.trim(),
+      'serviced_at': date.toUtc().toIso8601String(),
+      'mileage': mileage < 0 ? 0 : mileage,
+      'description': description.trim(),
+      'service_provider_name': cleanProvider.isEmpty ? null : cleanProvider,
+      'cost': cost < 0 ? 0 : cost,
+      'currency': 'TRY',
+    };
+  }
 }

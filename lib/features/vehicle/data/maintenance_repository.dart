@@ -1,11 +1,33 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/supabase/supabase_config.dart';
 import 'maintenance_record.dart';
 
 class MaintenanceRepository {
+  MaintenanceRepository({bool? useSupabase, SupabaseClient? supabaseClient})
+      : useSupabase = useSupabase ?? SupabaseConfig.useSupabaseVehicles,
+        _supabaseClientOverride = supabaseClient;
+
+  final bool useSupabase;
+  final SupabaseClient? _supabaseClientOverride;
+
+  SupabaseClient? get _supabaseClient =>
+      _supabaseClientOverride ?? SupabaseConfig.client;
+
   Stream<List<MaintenanceRecord>> watchRecords(String vehicleId) async* {
+    if (useSupabase) {
+      await _requireSupabaseOwner(vehicleId);
+      yield* _supabaseClient!
+          .from('maintenance_records')
+          .stream(primaryKey: ['id'])
+          .eq('vehicle_id', vehicleId)
+          .order('serviced_at', ascending: false)
+          .map((rows) => rows.map(MaintenanceRecord.fromSupabaseMap).toList());
+      return;
+    }
     await _requireOwner(vehicleId);
     yield* FirebaseFirestore.instance
         .collection('vehicles')
@@ -26,6 +48,31 @@ class MaintenanceRepository {
     required double cost,
     String? documentUrl,
   }) async {
+    if (useSupabase) {
+      final uid = await _requireSupabaseOwner(vehicleId);
+      final client = _supabaseClient!;
+      await client.from('maintenance_records').insert(
+            MaintenanceRecord.toSupabaseInsertMap(
+              vehicleId: vehicleId,
+              category: category,
+              date: date,
+              mileage: mileage,
+              description: description,
+              serviceName: serviceName,
+              cost: cost,
+            ),
+          );
+      await client
+          .from('vehicles')
+          .update({
+            'last_maintenance_at': date.toUtc().toIso8601String(),
+            'last_maintenance_mileage': mileage < 0 ? 0 : mileage,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', vehicleId)
+          .eq('owner_id', uid);
+      return;
+    }
     await _requireOwner(vehicleId);
     final vehicleRef = FirebaseFirestore.instance.collection('vehicles').doc(vehicleId);
     await vehicleRef
@@ -45,6 +92,27 @@ class MaintenanceRepository {
       'lastMaintenanceMileage': mileage,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<String> _requireSupabaseOwner(String vehicleId) async {
+    final client = _supabaseClient;
+    if (client == null) {
+      throw StateError('Supabase yapılandırması eksik.');
+    }
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) {
+      throw StateError('Aktif Supabase oturumu bulunamadı.');
+    }
+    final vehicle = await client
+        .from('vehicles')
+        .select('id')
+        .eq('id', vehicleId)
+        .eq('owner_id', uid)
+        .maybeSingle();
+    if (vehicle == null) {
+      throw StateError('Bu araca erişim yetkiniz yok.');
+    }
+    return uid;
   }
 
   Future<void> _requireOwner(String vehicleId) async {

@@ -5,6 +5,8 @@ class SupabaseConfig {
   static const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
   // Compatibility for CI/builds that still provide Supabase's legacy anon key.
   static const legacyAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  static const useSupabaseVehicles =
+      bool.fromEnvironment('USE_SUPABASE_VEHICLES', defaultValue: false);
   static String get key => publishableKey.isNotEmpty ? publishableKey : legacyAnonKey;
   static bool get isConfigured => url.isNotEmpty && key.isNotEmpty;
   static SupabaseClient? get client {

@@ -99,6 +99,65 @@ class VehicleModel {
     };
   }
 
+  factory VehicleModel.fromSupabaseMap(Map<String, dynamic> data) {
+    DateTime? parseDate(dynamic value) =>
+        value is String ? DateTime.tryParse(value) : null;
+    return VehicleModel(
+      id: data['id'] as String? ?? '',
+      ownerUid: data['owner_id'] as String? ?? '',
+      brand: data['brand'] as String? ?? '',
+      model: data['model'] as String? ?? '',
+      modelYear: data['model_year']?.toString() ?? '',
+      plate: data['plate'] as String? ?? '',
+      fuelType: data['fuel_type'] as String? ?? '',
+      transmission: data['transmission'] as String? ?? '',
+      mileage: (data['mileage'] as num?)?.toInt() ?? 0,
+      engineSize: data['engine'] as String?,
+      createdAt: parseDate(data['created_at']),
+      updatedAt: parseDate(data['updated_at']),
+      lastMaintenanceDate: parseDate(data['last_maintenance_at']),
+      lastMaintenanceMileage: (data['last_maintenance_mileage'] as num?)?.toInt(),
+      nextMaintenanceDate: parseDate(data['next_maintenance_at']),
+      nextMaintenanceMileage: (data['next_maintenance_mileage'] as num?)?.toInt(),
+      inspectionDueDate: parseDate(data['inspection_due_at']),
+      insuranceDueDate: parseDate(data['insurance_due_at']),
+      cascoDueDate: parseDate(data['casco_due_at']),
+      isDefault: data['is_default'] as bool? ?? false,
+    );
+  }
+
+  /// Serializes vehicle fields for Supabase. [ownerId] must come from `auth.uid()`.
+  Map<String, dynamic> toSupabaseMap({required String ownerId}) {
+    final parsedYear = int.tryParse(modelYear.trim());
+    final validYear =
+        parsedYear != null && parsedYear >= 1886 && parsedYear <= 2200
+            ? parsedYear
+            : null;
+    final cleanPlate = plate.trim();
+    final cleanFuel = fuelType.trim();
+    final cleanTransmission = transmission.trim();
+    final cleanEngine = engineSize?.trim();
+    return {
+      'owner_id': ownerId,
+      'brand': brand.trim(),
+      'model': model.trim(),
+      'model_year': validYear,
+      'plate': cleanPlate.isEmpty ? null : cleanPlate,
+      'fuel_type': cleanFuel.isEmpty ? null : cleanFuel,
+      'transmission': cleanTransmission.isEmpty ? null : cleanTransmission,
+      'engine': (cleanEngine == null || cleanEngine.isEmpty) ? null : cleanEngine,
+      'mileage': mileage < 0 ? 0 : mileage,
+      'is_default': isDefault,
+      'last_maintenance_at': lastMaintenanceDate?.toUtc().toIso8601String(),
+      'last_maintenance_mileage': lastMaintenanceMileage,
+      'next_maintenance_at': nextMaintenanceDate?.toUtc().toIso8601String(),
+      'next_maintenance_mileage': nextMaintenanceMileage,
+      'inspection_due_at': inspectionDueDate?.toUtc().toIso8601String(),
+      'insurance_due_at': insuranceDueDate?.toUtc().toIso8601String(),
+      'casco_due_at': cascoDueDate?.toUtc().toIso8601String(),
+    };
+  }
+
   VehicleModel copyWith({
     String? id,
     String? ownerUid,
