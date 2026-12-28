@@ -4,7 +4,7 @@
 -- every authorization assertion below switches to anon/authenticated and
 -- verifies that the effective role does not have BYPASSRLS.
 begin;
-select plan(151);
+select plan(220);
 
 -- Catalog/schema checks (one assertion each).
 select has_table('public', 'profiles', 'profiles table exists');
@@ -409,6 +409,26 @@ select throws_ok($$insert into public.service_job_status_history(service_job_id,
 select throws_ok($$update public.service_delivery_records set customer_confirmed = true where service_job_id = '90000000-0000-0000-0000-000000000001'$$, '42501', null, 'client cannot confirm delivery by updating the table');
 select throws_ok($$select public.advance_service_job('90000000-0000-0000-0000-000000000001', 'repair_started', 'no')$$, 'P0001', 'Business membership required', 'customer cannot advance a business-owned job');
 select throws_ok($$select public.confirm_service_delivery('90000000-0000-0000-0000-000000000001')$$, 'P0001', 'Delivery cannot be confirmed by this user', 'customer cannot confirm delivery before the job is ready');
+
+-- Stage 1.9: multi-role profile context, partner onboarding, and private avatars.
+select has_table('public', 'partner_role_applications', 'partner role applications table exists');
+select ok((select relrowsecurity from pg_class where oid = 'public.partner_role_applications'::regclass), 'partner role applications RLS is enabled');
+select ok(not has_table_privilege('authenticated', 'public.partner_role_applications', 'insert'), 'authenticated cannot insert partner_role_applications directly');
+select ok(not has_table_privilege('authenticated', 'public.partner_role_applications', 'update'), 'authenticated cannot update partner_role_applications directly');
+select ok(not has_column_privilege('authenticated', 'public.profiles', 'active_role', 'update'), 'authenticated cannot update profiles.active_role directly');
+select ok(not has_column_privilege('authenticated', 'public.profiles', 'active_business_id', 'update'), 'authenticated cannot update profiles.active_business_id directly');
+select ok(not has_table_privilege('authenticated', 'public.user_roles', 'insert'), 'authenticated cannot insert user_roles directly');
+select ok(not (select public from storage.buckets where id = 'sanai360-avatars'), 'avatars bucket is private');
+select is((select file_size_limit::bigint from storage.buckets where id = 'sanai360-avatars'), 5242880::bigint, 'avatars bucket has a 5 MiB limit');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.switch_active_role(text,uuid)'::regprocedure), 'switch_active_role is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.get_my_role_contexts()'::regprocedure), 'get_my_role_contexts is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.request_partner_role_onboarding(text,uuid,text)'::regprocedure), 'request_partner_role_onboarding is SECURITY DEFINER with fixed search_path');
+select ok(not has_function_privilege('anon', 'public.switch_active_role(text,uuid)', 'execute'), 'anon cannot execute switch_active_role');
+select ok(has_function_privilege('authenticated', 'public.switch_active_role(text,uuid)', 'execute'), 'authenticated can execute switch_active_role');
+select throws_ok($$update public.profiles set active_role = 'mechanic' where id = auth.uid()$$, '42501', null, 'client cannot update profiles.active_role directly');
+select throws_ok($$select public.switch_active_role('mechanic', null)$$, 'P0001', 'Role is not assigned to this user', 'customer cannot switch to an unassigned mechanic role');
+select throws_ok($$select public.switch_active_role('business', '20000000-0000-0000-0000-000000000002')$$, 'P0001', 'Active business membership required', 'customer cannot switch into another business');
+select is((public.switch_active_role('business', '20000000-0000-0000-0000-000000000001') ->> 'active_role'), 'business', 'business owner can switch active_role to business');
 
 select * from finish();
 rollback;
