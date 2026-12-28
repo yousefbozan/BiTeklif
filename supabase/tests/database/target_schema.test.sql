@@ -157,6 +157,12 @@ on conflict (conversation_id, user_id) do nothing;
 insert into public.messages(id, conversation_id, sender_id, body)
 values ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'A/B private message')
 on conflict (id) do update set conversation_id = excluded.conversation_id, sender_id = excluded.sender_id, body = excluded.body;
+insert into public.notifications(id, user_id, notification_type, title, body)
+values ('b1000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'service', 'A title', 'A body')
+on conflict (id) do update set user_id = excluded.user_id, title = excluded.title, body = excluded.body, read_at = null;
+insert into public.partner_service_notifications(id, user_id, title, body)
+values ('b2000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'Partner title', 'Partner body')
+on conflict (id) do update set user_id = excluded.user_id, title = excluded.title, body = excluded.body, read_at = null;
 insert into storage.objects(bucket_id, name, owner_id, metadata)
 values
   ('sanai360-vehicle-documents', '10000000-0000-0000-0000-000000000001/30000000-0000-0000-0000-000000000001/invoice.pdf', '10000000-0000-0000-0000-000000000001', '{"mimetype":"application/pdf"}'::jsonb),
@@ -341,6 +347,68 @@ select throws_ok($$update public.service_job_approvals set status = 'approved' w
 select public.decide_service_job_approval('91000000-0000-0000-0000-000000000001', true);
 select is((select status from public.service_job_approvals where id = '91000000-0000-0000-0000-000000000001'), 'approved', 'customer can decide their own pending extra-work approval');
 select is((select count(*)::integer from storage.objects where bucket_id = 'sanai360-business-documents' and name like '20000000-0000-0000-0000-000000000001/%'), 1, 'business owner can read its own private business document');
+
+-- Notification ACL, service-tracking RPC boundary, indexes, and the empty-slot check.
+select ok((select relrowsecurity from pg_class where oid = 'public.notifications'::regclass), 'notifications RLS is enabled');
+select ok((select relrowsecurity from pg_class where oid = 'public.partner_service_notifications'::regclass), 'partner notifications RLS is enabled');
+select is((select count(*)::integer from pg_policies where schemaname = 'public' and tablename = 'notifications' and cmd = 'ALL'), 0, 'notifications has no FOR ALL policy');
+select is((select count(*)::integer from pg_policies where schemaname = 'public' and tablename = 'partner_service_notifications' and cmd = 'ALL'), 0, 'partner notifications has no FOR ALL policy');
+select is((select count(*)::integer from pg_policies where schemaname = 'public' and tablename = 'notifications' and cmd = 'INSERT'), 0, 'notifications has no INSERT policy');
+select is((select count(*)::integer from pg_policies where schemaname = 'public' and tablename = 'notifications' and cmd = 'DELETE'), 0, 'notifications has no DELETE policy');
+select is((select count(*)::integer from pg_policies where schemaname = 'public' and tablename = 'partner_service_notifications' and cmd = 'INSERT'), 0, 'partner notifications has no INSERT policy');
+select ok(has_table_privilege('authenticated', 'public.notifications', 'select'), 'authenticated can select notifications');
+select ok(not has_table_privilege('authenticated', 'public.notifications', 'insert'), 'authenticated cannot insert notifications');
+select ok(not has_table_privilege('authenticated', 'public.notifications', 'delete'), 'authenticated cannot delete notifications');
+select ok(has_column_privilege('authenticated', 'public.notifications', 'read_at', 'update'), 'authenticated can update only notification read_at');
+select ok(not has_column_privilege('authenticated', 'public.notifications', 'title', 'update'), 'authenticated cannot update notification title');
+select ok(not has_column_privilege('authenticated', 'public.notifications', 'body', 'update'), 'authenticated cannot update notification body');
+select ok(not has_table_privilege('anon', 'public.notifications', 'select'), 'anon cannot select notifications');
+select ok(not has_table_privilege('public', 'public.notifications', 'select'), 'public cannot select notifications');
+select ok(has_table_privilege('authenticated', 'public.partner_service_notifications', 'select'), 'authenticated can select partner notifications');
+select ok(not has_table_privilege('authenticated', 'public.partner_service_notifications', 'insert'), 'authenticated cannot insert partner notifications');
+select ok(has_column_privilege('authenticated', 'public.partner_service_notifications', 'read_at', 'update'), 'authenticated can update partner notification read_at');
+select ok(not has_column_privilege('authenticated', 'public.partner_service_notifications', 'title', 'update'), 'authenticated cannot update partner notification title');
+select ok(has_table_privilege('service_role', 'public.notifications', 'insert'), 'service_role retains notification management insert');
+select ok(has_table_privilege('service_role', 'public.partner_service_notifications', 'delete'), 'service_role retains partner notification management delete');
+select has_index('public', 'partner_service_notifications', 'partner_service_notifications_user_unread_idx', 'partner unread notifications are indexed');
+select has_index('public', 'service_jobs', 'service_jobs_customer_updated_idx', 'customer service jobs are indexed');
+select has_index('public', 'service_jobs', 'service_jobs_business_status_idx', 'business service jobs are indexed by status');
+select has_index('public', 'service_job_status_history', 'service_job_status_history_job_created_idx', 'status history is indexed');
+select has_index('public', 'service_job_approvals', 'service_job_approvals_job_status_idx', 'job approvals are indexed');
+select has_index('public', 'service_delivery_records', 'service_delivery_records_customer_idx', 'delivery records are indexed by customer');
+select ok(exists (select 1 from pg_constraint where conname = 'car_wash_reservations_slot_nonempty' and conrelid = 'public.car_wash_reservations'::regclass and contype = 'c'), 'empty car-wash slots are rejected by a check constraint');
+select ok(exists (select 1 from pg_constraint where conname = 'car_wash_reservations_slot_nonempty' and conrelid = 'public.car_wash_reservations'::regclass and not convalidated), 'empty-slot check is NOT VALID and does not claim old rows were scanned');
+select ok(not exists (select 1 from pg_constraint where conrelid = 'public.valet_assignments'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%towing_request_id%' and pg_get_constraintdef(oid) ilike '%inspection_request_id%'), 'no exact-one valet parent constraint was added');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.advance_service_job(uuid,text,text)'::regprocedure), 'advance_service_job is SECURITY DEFINER with a fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.confirm_service_delivery(uuid)'::regprocedure), 'confirm_service_delivery is SECURITY DEFINER with a fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.decide_service_job_approval(uuid,boolean)'::regprocedure), 'decide_service_job_approval is SECURITY DEFINER with a fixed search_path');
+select ok(has_function_privilege('authenticated', 'public.advance_service_job(uuid,text,text)', 'execute'), 'authenticated can execute advance_service_job');
+select ok(not has_function_privilege('anon', 'public.advance_service_job(uuid,text,text)', 'execute'), 'anon cannot execute advance_service_job');
+select ok(not has_function_privilege('public', 'public.advance_service_job(uuid,text,text)', 'execute'), 'public cannot execute advance_service_job');
+select ok(has_function_privilege('authenticated', 'public.confirm_service_delivery(uuid)', 'execute'), 'authenticated can execute confirm_service_delivery');
+select ok(not has_function_privilege('anon', 'public.confirm_service_delivery(uuid)', 'execute'), 'anon cannot execute confirm_service_delivery');
+select ok(has_function_privilege('authenticated', 'public.decide_service_job_approval(uuid,boolean)', 'execute'), 'authenticated can execute decide_service_job_approval');
+select ok(not has_function_privilege('anon', 'public.decide_service_job_approval(uuid,boolean)', 'execute'), 'anon cannot execute decide_service_job_approval');
+select ok(not has_table_privilege('authenticated', 'public.service_jobs', 'update'), 'authenticated cannot update service_jobs directly');
+select ok(not has_table_privilege('authenticated', 'public.service_job_status_history', 'insert'), 'authenticated cannot insert status history directly');
+select ok(not has_table_privilege('authenticated', 'public.service_delivery_records', 'update'), 'authenticated cannot update delivery records directly');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'sanai360_vehicle_documents_read'), 'existing vehicle document object policy was not dropped');
+select throws_ok($$update public.notifications set title = 'changed' where id = 'b1000000-0000-0000-0000-000000000001'$$, '42501', null, 'column grant blocks notification title updates');
+select throws_ok($$insert into public.notifications(user_id, notification_type, title, body) values (auth.uid(), 'x', 't', 'b')$$, '42501', null, 'authenticated cannot insert a notification row');
+select throws_ok($$delete from public.notifications where id = 'b1000000-0000-0000-0000-000000000001'$$, '42501', null, 'authenticated cannot delete a notification row');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
+select is((select count(*)::integer from public.notifications where id = 'b1000000-0000-0000-0000-000000000001'), 0, 'another user cannot read A notification');
+select is((select count(*)::integer from public.partner_service_notifications where id = 'b2000000-0000-0000-0000-000000000001'), 0, 'another user cannot read A partner notification');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select is((select count(*)::integer from public.notifications where id = 'b1000000-0000-0000-0000-000000000001'), 1, 'owner can read own notification');
+update public.notifications set read_at = now() where id = 'b1000000-0000-0000-0000-000000000001';
+select ok((select read_at is not null from public.notifications where id = 'b1000000-0000-0000-0000-000000000001'), 'owner can mark own notification read');
+select throws_ok($$update public.partner_service_notifications set title = 'changed' where id = 'b2000000-0000-0000-0000-000000000001'$$, '42501', null, 'column grant blocks partner notification title updates');
+select throws_ok($$update public.service_jobs set status = 'delivered_to_customer' where id = '90000000-0000-0000-0000-000000000001'$$, '42501', null, 'client cannot write service job status directly');
+select throws_ok($$insert into public.service_job_status_history(service_job_id, status, actor_id) values ('90000000-0000-0000-0000-000000000001', 'repair_started', auth.uid())$$, '42501', null, 'client cannot append status history directly');
+select throws_ok($$update public.service_delivery_records set customer_confirmed = true where service_job_id = '90000000-0000-0000-0000-000000000001'$$, '42501', null, 'client cannot confirm delivery by updating the table');
+select throws_ok($$select public.advance_service_job('90000000-0000-0000-0000-000000000001', 'repair_started', 'no')$$, 'P0001', 'Business membership required', 'customer cannot advance a business-owned job');
+select throws_ok($$select public.confirm_service_delivery('90000000-0000-0000-0000-000000000001')$$, 'P0001', 'Delivery cannot be confirmed by this user', 'customer cannot confirm delivery before the job is ready');
 
 select * from finish();
 rollback;

@@ -357,16 +357,32 @@ class _VehicleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final repository = VehicleRepository();
+    if (!repository.isConfigured || repository.currentUid == null) {
+      return _VehicleCardContent(
+        onTap: onTap,
+        onAddTap: onAddTap,
+      );
+    }
     return FutureBuilder<List<VehicleModel>>(
-      future: VehicleRepository().fetchVehicles(),
+      future: repository.fetchVehicles(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _VehicleCardContent(
+            onTap: onTap,
+            onAddTap: onAddTap,
+            loadFailed: true,
+          );
+        }
         VehicleModel? defaultVehicle;
-        for (final vehicle in snapshot.data ?? const <VehicleModel>[]) {
+        final vehicles = snapshot.data ?? const <VehicleModel>[];
+        for (final vehicle in vehicles) {
           if (vehicle.isDefault) {
             defaultVehicle = vehicle;
             break;
           }
         }
+        defaultVehicle ??= vehicles.isEmpty ? null : vehicles.first;
         return _VehicleCardContent(
           onTap: onTap,
           onAddTap: onAddTap,
@@ -378,21 +394,30 @@ class _VehicleCard extends StatelessWidget {
 }
 
 class _VehicleCardContent extends StatelessWidget {
-  const _VehicleCardContent({required this.onTap, required this.onAddTap, this.vehicle});
+  const _VehicleCardContent({
+    required this.onTap,
+    required this.onAddTap,
+    this.vehicle,
+    this.loadFailed = false,
+  });
 
   final VoidCallback onTap;
   final VoidCallback onAddTap;
   final VehicleModel? vehicle;
+  final bool loadFailed;
 
   @override
   Widget build(BuildContext context) {
-    final nextMaintenanceDate = vehicle?.nextMaintenanceDate;
-    final nextMaintenanceMileage = vehicle?.nextMaintenanceMileage;
-    final maintenanceDetails = [
+    final selected = vehicle;
+    final nextMaintenanceDate = selected?.nextMaintenanceDate;
+    final nextMaintenanceMileage = selected?.nextMaintenanceMileage;
+    final maintenanceDetails = <String>[
       if (nextMaintenanceDate != null)
         '${nextMaintenanceDate.day}.${nextMaintenanceDate.month}.${nextMaintenanceDate.year}',
       if (nextMaintenanceMileage != null) '$nextMaintenanceMileage km',
     ];
+    final vehicleTitle = _vehicleTitle(selected);
+    final vehicleSubtitle = _vehicleSubtitle(selected);
 
     return Container(
       height: 224,
@@ -439,7 +464,7 @@ class _VehicleCardContent extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    vehicle == null ? '0 / 2' : '1 / 2',
+                    selected == null ? '0 / 2' : '1 / 2',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 10,
@@ -458,18 +483,16 @@ class _VehicleCardContent extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        vehicle == null ? 'Henüz araç eklenmedi' : '${vehicle!.brand} ${vehicle!.model}',
-                        style: TextStyle(
+                        vehicleTitle,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      SizedBox(height: 5),
+                      const SizedBox(height: 5),
                       Text(
-                        vehicle == null
-                            ? 'Araç ekleyerek garajınızı oluşturun'
-                            : '${vehicle!.plate}  •  ${vehicle!.mileage} km',
+                        vehicleSubtitle,
                         style: TextStyle(
                           color: Colors.white70,
                           fontSize: 12,
@@ -500,6 +523,24 @@ class _VehicleCardContent extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _vehicleTitle(VehicleModel? selected) {
+    if (loadFailed) return 'Araç bilgisi yüklenemedi';
+    if (selected == null) return 'Henüz araç eklenmedi';
+    final title = [selected.brand, selected.model]
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    return title.isEmpty ? 'Araç bilgisi eksik' : title;
+  }
+
+  String _vehicleSubtitle(VehicleModel? selected) {
+    if (loadFailed) return 'Garaj bilgisi şu an okunamadı';
+    if (selected == null) return 'Araç ekleyerek garajınızı oluşturun';
+    final plate = selected.plate.trim();
+    final plateLabel = plate.isEmpty ? 'Plaka yok' : plate;
+    return '$plateLabel  •  ${selected.mileage} km';
   }
 }
 

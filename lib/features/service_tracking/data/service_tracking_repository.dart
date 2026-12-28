@@ -29,30 +29,63 @@ class ServiceTrackingRepository {
 
   Future<void> updateStatus(
       String jobId, String status, String description) async {
-    final job = await _client
-        .from('service_jobs')
-        .select('id')
-        .eq('id', jobId)
-        .single();
-    if (job['id'] != jobId) throw StateError('Servis kaydı bulunamadı.');
-    await _client.from('service_job_status_history').insert({
-      'service_job_id': jobId,
-      'status': status,
-      'description': description,
-      'actor_id': _userId
-    });
-    await _client.from('service_jobs').update({
-      'status': status,
-      'updated_at': DateTime.now().toIso8601String()
-    }).eq('id', jobId);
+    try {
+      await _client.rpc('advance_service_job', params: {
+        'p_job_id': jobId,
+        'p_new_status': status,
+        'p_description': description,
+      });
+    } catch (error) {
+      throw _mapRpcError(error);
+    }
   }
 
-  Future<void> confirmDelivery(String jobId) async => _client
-      .from('service_delivery_records')
-      .update({
-        'customer_confirmed': true,
-        'confirmed_at': DateTime.now().toIso8601String()
-      })
-      .eq('service_job_id', jobId)
-      .eq('customer_id', _userId);
+  Future<void> confirmDelivery(String jobId) async {
+    try {
+      await _client.rpc('confirm_service_delivery', params: {
+        'p_job_id': jobId,
+      });
+    } catch (error) {
+      throw _mapRpcError(error);
+    }
+  }
+
+  Future<void> decideApproval(String approvalId, bool approve) async {
+    try {
+      await _client.rpc('decide_service_job_approval', params: {
+        'p_approval_id': approvalId,
+        'p_approve': approve,
+      });
+    } catch (error) {
+      throw _mapRpcError(error);
+    }
+  }
+
+  StateError _mapRpcError(Object error) {
+    final message = error.toString();
+    if (message.contains('Authentication required') ||
+        message.contains('Aktif Supabase oturumu')) {
+      return StateError('Aktif Supabase oturumu bulunamadı.');
+    }
+    if (message.contains('Business membership required')) {
+      return StateError('Bu servis kaydı için işletme yetkisi gerekli.');
+    }
+    if (message.contains('Invalid service-job status transition')) {
+      return StateError('Bu durum geçişi geçerli değil.');
+    }
+    if (message.contains('Customer approval is required')) {
+      return StateError('Onarım için müşteri onayı gerekli.');
+    }
+    if (message.contains('Customer rejection must be recorded')) {
+      return StateError('Ek iş kapanmadan önce müşteri reddi kaydedilmeli.');
+    }
+    if (message.contains('Delivery cannot be confirmed') ||
+        message.contains('Delivery record not found')) {
+      return StateError('Teslim bu kullanıcı tarafından onaylanamaz.');
+    }
+    if (message.contains('Approval is not pending')) {
+      return StateError('Onay bu müşteri için bekleyen durumda değil.');
+    }
+    return StateError(message);
+  }
 }
