@@ -11,6 +11,8 @@ class SupabaseConfig {
       bool.fromEnvironment('USE_SUPABASE_MECHANICS', defaultValue: false);
   static const useSupabaseServiceRequests =
       bool.fromEnvironment('USE_SUPABASE_SERVICE_REQUESTS', defaultValue: false);
+  static const useSupabaseValet =
+      bool.fromEnvironment('USE_SUPABASE_VALET', defaultValue: false);
   static String get key => publishableKey.isNotEmpty ? publishableKey : legacyAnonKey;
   static bool get isConfigured => url.isNotEmpty && key.isNotEmpty;
   static SupabaseClient? get client {

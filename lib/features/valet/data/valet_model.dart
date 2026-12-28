@@ -92,6 +92,48 @@ class ValetReservation {
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp()
       };
+
+  static ValetStatus statusFromSupabase(String? raw) => switch (raw) {
+        'created' => ValetStatus.awaitingAssignment,
+        'assigned' => ValetStatus.assigned,
+        'picked_up' => ValetStatus.pickedUp,
+        'inspection_started' => ValetStatus.goingToService,
+        'passed' || 'failed' => ValetStatus.serviceCompleted,
+        'returning' => ValetStatus.returning,
+        'delivered' => ValetStatus.returned,
+        _ => ValetStatus.awaitingAssignment,
+      };
+
+  factory ValetReservation.fromSupabaseMap(Map<String, dynamic> data) {
+    final createdRaw = data['created_at'];
+    return ValetReservation(
+      id: data['id'] as String? ?? '',
+      userUid: data['user_id'] as String? ?? '',
+      vehicleId: data['vehicle_id'] as String? ?? '',
+      pickupAddress: data['pickup_address'] as String? ?? '',
+      serviceAddress: data['inspection_center'] as String? ?? '',
+      scheduledAt:
+          createdRaw is String ? (DateTime.tryParse(createdRaw) ?? DateTime.now()) : DateTime.now(),
+      fee: (data['valet_fee'] as num?)?.toDouble() ?? 0,
+      status: statusFromSupabase(data['status'] as String?),
+    );
+  }
+
+  /// Serializes insert payload for `public.inspection_valet_requests`.
+  /// [userId] must come from `auth.uid()`.
+  Map<String, dynamic> toSupabaseInspectionInsertMap({
+    required String userId,
+    String? validatedVehicleId,
+  }) {
+    return {
+      'user_id': userId,
+      'vehicle_id': validatedVehicleId,
+      'pickup_address': pickupAddress.trim(),
+      'inspection_center': serviceAddress.trim(),
+      'valet_fee': fee < 0 ? 0 : fee,
+      'status': 'created',
+    };
+  }
 }
 
 class TransportReservation {
@@ -106,4 +148,23 @@ class TransportReservation {
   final String id, userUid, valetReservationId, destinationAddress, status;
   final DateTime scheduledAt;
   final double estimatedFee;
+
+  /// Serializes insert payload for `public.towing_requests`.
+  /// [userId] must come from `auth.uid()`.
+  Map<String, dynamic> toSupabaseTowingInsertMap({
+    required String userId,
+    String currentAddress = 'Mevcut Konum',
+  }) {
+    return {
+      'user_id': userId,
+      'current_address': currentAddress.trim().isEmpty
+          ? 'Mevcut Konum'
+          : currentAddress.trim(),
+      'target_address': destinationAddress.trim(),
+      'reason': 'valet_transport',
+      'description':
+          'valet_reservation_id=${valetReservationId.trim()};scheduled_at=${scheduledAt.toUtc().toIso8601String()}',
+      'status': 'created',
+    };
+  }
 }

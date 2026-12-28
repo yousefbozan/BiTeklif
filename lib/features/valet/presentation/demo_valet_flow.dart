@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/supabase/supabase_config.dart';
 import 'package:king_auto/features/requests/data/demo_activity_store.dart';
 import 'demo_valet_images.dart';
 import 'demo_transport_image.dart';
@@ -18,7 +19,8 @@ const _days = ['Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','
 const _slots = ['08.30','09.00','09.30','10.00','10.30','11.00'];
 const _stages = ['Vale talebi oluşturuldu.','Sürücü görevlendirildi.','Araç teslim alındı.','Servise ulaştırıldı.','İşlem tamamlandı.','Araç sahibine teslim edildi.'];
 
-bool get useDemoMobility => Firebase.apps.isEmpty;
+bool get useDemoMobility =>
+    !SupabaseConfig.useSupabaseValet && Firebase.apps.isEmpty;
 
 void _openRequests(BuildContext context) {
   if (useDemoMobility) {
