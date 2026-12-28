@@ -4,7 +4,7 @@
 -- every authorization assertion below switches to anon/authenticated and
 -- verifies that the effective role does not have BYPASSRLS.
 begin;
-select plan(322);
+select plan(349);
 
 -- Catalog/schema checks (one assertion each).
 select has_table('public', 'profiles', 'profiles table exists');
@@ -412,6 +412,16 @@ select throws_ok($$select public.advance_service_job('90000000-0000-0000-0000-00
 select throws_ok($$select public.confirm_service_delivery('90000000-0000-0000-0000-000000000001')$$, 'P0001', 'Delivery cannot be confirmed by this user', 'customer cannot confirm delivery before the job is ready');
 
 -- Stage 1.9: multi-role profile context, partner onboarding, and private avatars.
+insert into auth.users(id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
+values ('10000000-0000-0000-0000-000000000008', 'authenticated', 'authenticated', 'target-admin@example.test', '', now(), '{}', '{"first_name":"Platform Admin"}')
+on conflict (id) do nothing;
+insert into public.user_roles(user_id, role)
+values ('10000000-0000-0000-0000-000000000008', 'platform_admin')
+on conflict (user_id, role) do nothing;
+insert into public.partner_role_applications(id, user_id, requested_role, note)
+values ('d1000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'mechanic', 'Test application')
+on conflict (id) do update set status = 'pending', reviewed_by = null, reviewed_at = null;
+
 select has_table('public', 'partner_role_applications', 'partner role applications table exists');
 select ok((select relrowsecurity from pg_class where oid = 'public.partner_role_applications'::regclass), 'partner role applications RLS is enabled');
 select ok(not has_table_privilege('authenticated', 'public.partner_role_applications', 'insert'), 'authenticated cannot insert partner_role_applications directly');
@@ -424,12 +434,25 @@ select is((select file_size_limit::bigint from storage.buckets where id = 'sanai
 select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.switch_active_role(text,uuid)'::regprocedure), 'switch_active_role is SECURITY DEFINER with fixed search_path');
 select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.get_my_role_contexts()'::regprocedure), 'get_my_role_contexts is SECURITY DEFINER with fixed search_path');
 select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.request_partner_role_onboarding(text,uuid,text)'::regprocedure), 'request_partner_role_onboarding is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.suspend_business_member(uuid,uuid)'::regprocedure), 'suspend_business_member is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.remove_business_member(uuid,uuid)'::regprocedure), 'remove_business_member is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.list_business_members(uuid)'::regprocedure), 'business member list is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.list_pending_partner_role_applications()'::regprocedure), 'partner application list is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.decide_partner_role_application(uuid,text)'::regprocedure), 'partner application decision is SECURITY DEFINER with fixed search_path');
+select ok(not has_function_privilege('anon', 'public.suspend_business_member(uuid,uuid)', 'execute'), 'anon cannot execute suspend_business_member');
+select ok(not has_function_privilege('anon', 'public.remove_business_member(uuid,uuid)', 'execute'), 'anon cannot execute remove_business_member');
+select ok(has_function_privilege('authenticated', 'public.suspend_business_member(uuid,uuid)', 'execute'), 'authenticated can invoke guarded suspend_business_member');
+select ok(has_function_privilege('authenticated', 'public.remove_business_member(uuid,uuid)', 'execute'), 'authenticated can invoke guarded remove_business_member');
+select ok(has_function_privilege('authenticated', 'public.list_business_members(uuid)', 'execute'), 'authenticated can invoke guarded list_business_members');
+select ok(has_function_privilege('authenticated', 'public.list_pending_partner_role_applications()', 'execute'), 'authenticated can invoke guarded partner application list');
+select ok(has_function_privilege('authenticated', 'public.decide_partner_role_application(uuid,text)', 'execute'), 'authenticated can invoke guarded partner application decision');
 select ok(not has_function_privilege('anon', 'public.switch_active_role(text,uuid)', 'execute'), 'anon cannot execute switch_active_role');
 select ok(has_function_privilege('authenticated', 'public.switch_active_role(text,uuid)', 'execute'), 'authenticated can execute switch_active_role');
 select throws_ok($$update public.profiles set active_role = 'mechanic' where id = auth.uid()$$, '42501', null, 'client cannot update profiles.active_role directly');
 select throws_ok($$select public.switch_active_role('mechanic', null)$$, 'P0001', 'Role is not assigned to this user', 'customer cannot switch to an unassigned mechanic role');
 select throws_ok($$select public.switch_active_role('business', '20000000-0000-0000-0000-000000000002')$$, 'P0001', 'Active business membership required', 'customer cannot switch into another business');
 select is((public.switch_active_role('business', '20000000-0000-0000-0000-000000000001') ->> 'active_role'), 'business', 'business owner can switch active_role to business');
+
 
 -- Production data flows (202612280002): reviews, quotes, matching, documents,
 -- valet handover, towing, car wash, messaging and event notifications.
@@ -629,6 +652,28 @@ select throws_ok($$select public.update_my_notification_preferences('{"active_ro
 select throws_ok($$select public.update_my_notification_preferences('{"marketing": "yes"}')$$, '22023', null, 'non-boolean preferences are rejected');
 reset role;
 select is((select count(*)::integer from public.profiles where notification_preferences ->> 'marketing' = 'true'), 1, 'no other profile was changed');
+
+set local role authenticated;
+select throws_ok($$select public.suspend_business_member('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000004')$$, 'P0001', 'Business administrator access required', 'non-admin business member cannot suspend a teammate');
+select throws_ok($$select public.remove_business_member('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000004')$$, 'P0001', 'Business administrator access required', 'non-admin business member cannot remove a teammate');
+select throws_ok($$select public.list_business_members('20000000-0000-0000-0000-000000000001')$$, 'P0001', 'Business administrator access required', 'non-admin business member cannot list a team');
+select throws_ok($$select public.decide_partner_role_application('d1000000-0000-0000-0000-000000000001', 'approved')$$, 'P0001', 'Platform administrator access required', 'non-admin cannot approve a partner application');
+select throws_ok($$select public.list_pending_partner_role_applications()$$, 'P0001', 'Platform administrator access required', 'non-admin cannot list partner applications');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000008', true);
+select is(jsonb_array_length(public.list_pending_partner_role_applications()), 1, 'platform admin can list pending applications');
+select lives_ok($$select public.decide_partner_role_application('d1000000-0000-0000-0000-000000000001', 'approved')$$, 'platform admin can approve a partner application');
+reset role;
+select is((select status from public.partner_role_applications where id = 'd1000000-0000-0000-0000-000000000001'), 'approved', 'approval marks the application approved');
+select ok(exists (select 1 from public.user_roles where user_id = '10000000-0000-0000-0000-000000000002' and role = 'mechanic'), 'approval grants the requested role');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select is(jsonb_array_length(public.list_business_members('20000000-0000-0000-0000-000000000001')), 2, 'business owner can list business members');
+select lives_ok($$select public.suspend_business_member('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000004')$$, 'business owner can suspend a non-owner member');
+select is((select status from public.business_members where business_id = '20000000-0000-0000-0000-000000000001' and user_id = '10000000-0000-0000-0000-000000000004'), 'suspended', 'suspension updates member status');
+select throws_ok($$select public.remove_business_member('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001')$$, 'P0001', 'You cannot remove your own membership', 'business owner cannot remove own membership');
+select lives_ok($$select public.remove_business_member('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000004')$$, 'business owner can remove a suspended member');
+select is((select count(*)::integer from public.business_members where business_id = '20000000-0000-0000-0000-000000000001' and user_id = '10000000-0000-0000-0000-000000000004'), 0, 'removed member no longer has membership');
+reset role;
 
 select * from finish();
 rollback;

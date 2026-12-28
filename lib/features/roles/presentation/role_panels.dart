@@ -181,7 +181,9 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
           startingPrice: parsePrice(values['price']!),
         )),
       );
-      if (saved && mounted) showMessage(context, 'Usta profiliniz güncellendi.');
+      if (saved && mounted) {
+        showMessage(context, 'Usta profiliniz güncellendi.');
+      }
     } catch (error) {
       if (mounted) showMessage(context, friendlyError(error));
     }
@@ -249,14 +251,16 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
       errorMessage: _errorMessage,
       profile: _profile,
       onRetry: _load,
-      body: data == null ? const SizedBox.shrink() : _buildRoleBody(context, data),
+      body: data == null
+          ? const SizedBox.shrink()
+          : _buildRoleBody(context, data),
     );
   }
 
   Widget _buildRoleBody(BuildContext context, RoleWorkspaceData data) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          20, 8, 20, KingAiFab.listBottomPadding),
+      padding:
+          const EdgeInsets.fromLTRB(20, 8, 20, KingAiFab.listBottomPadding),
       children: [
         ..._buildHeaderCards(context, data),
         const SizedBox(height: 16),
@@ -459,6 +463,14 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
             ),
             if (business.memberRole == 'owner' ||
                 business.memberRole == 'admin') ...[
+              RoleActionRow(
+                icon: Icons.groups_outlined,
+                title: 'İşletme ekibini yönet',
+                subtitle: 'Üyeleri görüntüle, askıya al veya kaldır',
+                onTap: () => _open(
+                  '/workspace/business/members?business=${business.businessId}',
+                ),
+              ),
               const SizedBox(height: 8),
               RoleActionRow(
                 icon: Icons.schedule_outlined,

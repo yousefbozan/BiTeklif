@@ -9,7 +9,7 @@ King Auto mobil uygulamasının Flutter başlangıç projesi.
 
 ## Çalıştırma
 
-Sunucu bilgileri derleme sırasında verilir. Değerleri Git dışındaki `app.local.json` dosyasında tutun:
+Sunucu bilgileri derleme sırasında verilir. Değerleri Git dışındaki `supabase.local.json` dosyasında tutun:
 
 ```json
 {
@@ -21,8 +21,8 @@ Sunucu bilgileri derleme sırasında verilir. Değerleri Git dışındaki `app.l
 
 ```bash
 flutter pub get
-flutter run --dart-define-from-file=app.local.json
-flutter build appbundle --release --dart-define-from-file=app.local.json
+flutter run --dart-define-from-file=supabase.local.json
+flutter build appbundle --release --dart-define-from-file=supabase.local.json
 ```
 
 - `service_role` veya `sb_secret_` anahtarını istemciye asla vermeyin; uygulama bu anahtarlarla açılmaz.
@@ -46,7 +46,7 @@ Gerekli secret'lar: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `AND
 - Supabase profil oluşturma tetikleyicisi, kayıt metadata'sından profil alanlarını yazar.
 - `Firebase UID` ile `Supabase UID` arasında otomatik eşleme, e-posta birleştirme veya parola taşıma yapılmaz.
 - Tüm modüller Supabase kullanır. Repository'lerdeki Firestore kodu yalnızca veri geçişi doğrulanana kadar duran yedektir; uygulama Firebase'i başlatmaz.
-- Production Supabase'e bağlanılmaz ve migration'lar otomatik uygulanmaz. Yerel test için yalnızca Git dışındaki `app.local.json` ve backend `.env` yapılandırmalarını kullanın.
+- Production Supabase'e bağlanılmaz ve migration'lar otomatik uygulanmaz. Yerel test için yalnızca Git dışındaki `supabase.local.json` ve backend `.env` yapılandırmalarını kullanın.
 
 Backend kurulumu ve yerel auth redirect ayarları için [backend/README.md](./backend/README.md) dosyasına bakın.
 

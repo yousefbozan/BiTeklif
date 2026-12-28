@@ -83,6 +83,53 @@ class BusinessListing {
       };
 }
 
+class BusinessMemberRecord {
+  const BusinessMemberRecord({
+    required this.userId,
+    required this.email,
+    required this.role,
+    required this.status,
+  });
+
+  final String userId;
+  final String email;
+  final String role;
+  final String status;
+
+  factory BusinessMemberRecord.fromMap(Map<String, dynamic> map) =>
+      BusinessMemberRecord(
+        userId: map['user_id'] as String? ?? '',
+        email: map['email'] as String? ?? 'E-posta bilgisi yok',
+        role: map['role'] as String? ?? 'staff',
+        status: map['status'] as String? ?? 'unknown',
+      );
+}
+
+class PartnerRoleApplication {
+  const PartnerRoleApplication({
+    required this.id,
+    required this.email,
+    required this.requestedRole,
+    required this.note,
+    this.businessName,
+  });
+
+  final String id;
+  final String email;
+  final String requestedRole;
+  final String note;
+  final String? businessName;
+
+  factory PartnerRoleApplication.fromMap(Map<String, dynamic> map) =>
+      PartnerRoleApplication(
+        id: map['id'] as String? ?? '',
+        email: map['email'] as String? ?? 'E-posta bilgisi yok',
+        requestedRole: map['requested_role'] as String? ?? '',
+        note: map['note'] as String? ?? '',
+        businessName: map['business_name'] as String?,
+      );
+}
+
 class RoleWorkspaceRepository {
   RoleWorkspaceRepository({SupabaseClient? supabaseClient})
       : _supabaseClientOverride = supabaseClient;
@@ -204,9 +251,8 @@ class RoleWorkspaceRepository {
               RoleWorkspaceItem(
                 title: '${task.pickupAddress} → ${task.destination}',
                 subtitle: task.vehicleLabel ?? 'Vale görevi',
-                statusLabel: task.isMine
-                    ? valetStatusLabel(task.status)
-                    : 'Açık talep',
+                statusLabel:
+                    task.isMine ? valetStatusLabel(task.status) : 'Açık talep',
                 route: '/workspace/valet/tasks',
               ),
           ],
@@ -324,4 +370,48 @@ class RoleWorkspaceRepository {
         'p_address': listing.address,
         'p_working_hours': listing.hoursToJson(),
       });
+
+  Future<List<BusinessMemberRecord>> listBusinessMembers(
+    String businessId,
+  ) async {
+    final result = await _requireSession().rpc(
+      'list_business_members',
+      params: {'p_business_id': businessId},
+    );
+    return (result as List)
+        .cast<Map<String, dynamic>>()
+        .map(BusinessMemberRecord.fromMap)
+        .toList();
+  }
+
+  Future<void> suspendBusinessMember(String businessId, String userId) async {
+    await _requireSession().rpc('suspend_business_member', params: {
+      'p_business_id': businessId,
+      'p_member_user_id': userId,
+    });
+  }
+
+  Future<void> removeBusinessMember(String businessId, String userId) async {
+    await _requireSession().rpc('remove_business_member', params: {
+      'p_business_id': businessId,
+      'p_member_user_id': userId,
+    });
+  }
+
+  Future<List<PartnerRoleApplication>> listPendingPartnerApplications() async {
+    final result =
+        await _requireSession().rpc('list_pending_partner_role_applications');
+    return (result as List)
+        .cast<Map<String, dynamic>>()
+        .map(PartnerRoleApplication.fromMap)
+        .toList();
+  }
+
+  Future<void> decidePartnerApplication(
+      String applicationId, String decision) async {
+    await _requireSession().rpc('decide_partner_role_application', params: {
+      'p_application_id': applicationId,
+      'p_decision': decision,
+    });
+  }
 }

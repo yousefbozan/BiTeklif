@@ -281,7 +281,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _openAgreementSheet(String title, String body) {
+  void _openAgreementSheet(String title, _AgreementDocument document) {
     showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => Padding(
@@ -300,13 +300,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              body,
+              document.placeholderText,
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.5,
                 color: AppColors.textSecondary,
               ),
             ),
+            if (document.url != null) ...[
+              const SizedBox(height: 8),
+              SelectableText(
+                document.url!,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -496,7 +506,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: 'Kullanım Koşulları',
                   onTap: () => _openAgreementSheet(
                     'Kullanım Koşulları',
-                    'SanAİ360 platformunda oluşturulan talep, teklif ve servis kayıtları kullanıcı ve ilgili yetkili işletme arasında yürütülür.',
+                    const _AgreementDocument(
+                      placeholderText:
+                          'Approved legal text will be added here before release.',
+                      // TODO: Replace with approved text and its canonical URL.
+                      url: null,
+                    ),
                   ),
                 ),
                 _MenuRowData(
@@ -504,7 +519,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: 'KVKK ve Gizlilik Politikası',
                   onTap: () => _openAgreementSheet(
                     'KVKK ve Gizlilik Politikası',
-                    'Kişisel verileriniz ve araç belgeleriniz yalnızca yetkili erişim sınırları ve özel depolama politikaları kapsamında işlenir.',
+                    const _AgreementDocument(
+                      placeholderText:
+                          'Approved legal text will be added here before release.',
+                      // TODO: Replace with approved text and its canonical URL.
+                      url: null,
+                    ),
                   ),
                 ),
                 _MenuRowData(
@@ -527,6 +547,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ],
     );
   }
+}
+
+class _AgreementDocument {
+  const _AgreementDocument({required this.placeholderText, this.url});
+
+  final String placeholderText;
+  final String? url;
 }
 
 class _ProfileHeaderCard extends StatelessWidget {

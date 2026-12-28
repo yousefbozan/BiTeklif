@@ -48,6 +48,12 @@ class RoleWorkspaceShell extends StatelessWidget {
           ),
         ),
         actions: [
+          if (profile?.isPlatformAdmin == true)
+            IconButton(
+              tooltip: 'Partner başvuruları',
+              onPressed: () => context.push('/admin/partner-applications'),
+              icon: const Icon(Icons.fact_check_outlined),
+            ),
           Container(
             margin: const EdgeInsets.only(right: 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -210,8 +216,7 @@ class RoleActionRow extends StatelessWidget {
         trailing: badge != null
             ? Container(
                 constraints: const BoxConstraints(maxWidth: 130),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE8EDFA),
                   borderRadius: BorderRadius.circular(8),

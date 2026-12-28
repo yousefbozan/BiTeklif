@@ -150,8 +150,9 @@ jobs:
             echo "::error::Paket yayın anahtarıyla imzalanmamış."
             exit 1
           fi
-          if grep -q 'applicationId = "com.example' android/app/build.gradle.kts; then
-            echo "::warning::Paket adı com.example ile başlıyor; Google Play bu paketi kabul etmez."
+          if ! grep -Fq 'applicationId = "com.sanai360.app"' android/app/build.gradle.kts; then
+            echo "::error::Android applicationId must be com.sanai360.app."
+            exit 1
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

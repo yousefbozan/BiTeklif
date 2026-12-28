@@ -1,4 +1,4 @@
-package com.example.king_auto
+package com.sanai360.app
 
 import io.flutter.embedding.android.FlutterActivity
 

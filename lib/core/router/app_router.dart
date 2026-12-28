@@ -27,6 +27,7 @@ import 'package:king_auto/features/requests/presentation/service_selection_scree
 import 'package:king_auto/features/reviews/presentation/reviews_screen.dart';
 import 'package:king_auto/features/reviews/presentation/write_review_screen.dart';
 import 'package:king_auto/features/roles/presentation/role_panels.dart';
+import 'package:king_auto/features/roles/presentation/admin_management_screens.dart';
 import 'package:king_auto/features/service_tracking/presentation/service_job_details_screen.dart';
 import 'package:king_auto/features/service_tracking/presentation/service_jobs_screen.dart';
 import 'package:king_auto/features/splash/presentation/splash_screen.dart';
@@ -107,8 +108,7 @@ GoRoute _pageWithId(String path, String parameter, String fallback,
       builder: (_, state) => build(state.uri.queryParameters[parameter]!),
     );
 
-T? _extra<T>(GoRouterState state) =>
-    state.extra is T ? state.extra as T : null;
+T? _extra<T>(GoRouterState state) => state.extra is T ? state.extra as T : null;
 
 GoRouter createAppRouter({String initialLocation = '/welcome'}) => GoRouter(
       initialLocation: initialLocation,
@@ -138,10 +138,8 @@ GoRouter createAppRouter({String initialLocation = '/welcome'}) => GoRouter(
         _page('/king-ai', (_) => const KingAiChatScreen()),
         _page('/screen/01', (_) => const SplashScreen()),
         _page('/screen/05', (_) => const LoginScreen()),
-        _page(
-            '/screen/06',
-            (state) =>
-                AddVehicleScreen(vehicle: _extra<VehicleModel>(state))),
+        _page('/screen/06',
+            (state) => AddVehicleScreen(vehicle: _extra<VehicleModel>(state))),
         _page(
             '/screen/07',
             (state) => MechanicsDiscoveryScreen(
@@ -223,8 +221,8 @@ GoRouter createAppRouter({String initialLocation = '/welcome'}) => GoRouter(
                 businessId: state.uri.queryParameters['business'])),
         _page(
             '/service-tracking/:jobId',
-            (state) => ServiceJobDetailsScreen(
-                jobId: state.pathParameters['jobId']!)),
+            (state) =>
+                ServiceJobDetailsScreen(jobId: state.pathParameters['jobId']!)),
         _page('/workspace/customer',
             (_) => const RoleWorkspaceScreen(role: AppUserRole.customer)),
         _page('/workspace/mechanic',
@@ -234,6 +232,14 @@ GoRouter createAppRouter({String initialLocation = '/welcome'}) => GoRouter(
         _page('/workspace/valet/tasks', (_) => const ValetTasksScreen()),
         _page('/workspace/business',
             (_) => const RoleWorkspaceScreen(role: AppUserRole.business)),
+        _pageWithId(
+          '/workspace/business/members',
+          'business',
+          '/workspace/business',
+          (id) => BusinessMemberManagementScreen(businessId: id),
+        ),
+        _page('/admin/partner-applications',
+            (_) => const PartnerApplicationApprovalScreen()),
         _page('/workspace/tow-truck',
             (_) => const RoleWorkspaceScreen(role: AppUserRole.towTruck)),
         _page('/workspace/tow-truck/tasks', (_) => const TowingTasksScreen()),
