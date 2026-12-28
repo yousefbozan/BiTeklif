@@ -78,6 +78,54 @@ class ServiceRequestModel {
         'selectedOfferId': selectedOfferId,
         'createdAt': FieldValue.serverTimestamp()
       };
+
+  static ServiceRequestStatus statusFromSupabase(String? raw) => switch (raw) {
+        'draft' => ServiceRequestStatus.draft,
+        'submitted' => ServiceRequestStatus.submitted,
+        'quotes_received' => ServiceRequestStatus.offersReceived,
+        'accepted' => ServiceRequestStatus.accepted,
+        'completed' => ServiceRequestStatus.closed,
+        'cancelled' => ServiceRequestStatus.cancelled,
+        _ => ServiceRequestStatus.submitted,
+      };
+
+  static String deliveryPreferenceToSupabase(DeliveryPreference pref) =>
+      pref == DeliveryPreference.valet ? 'valet' : 'self_drop_off';
+
+  factory ServiceRequestModel.fromSupabaseMap(Map<String, dynamic> data) {
+    DateTime? parseDate(dynamic value) =>
+        value is String ? DateTime.tryParse(value) : null;
+    return ServiceRequestModel(
+      id: data['id'] as String? ?? '',
+      userUid: data['customer_id'] as String? ?? '',
+      vehicleId: data['vehicle_id'] as String? ?? '',
+      serviceCategory: (data['category_name'] ?? data['category_id']) as String? ?? '',
+      description: data['description'] as String? ?? '',
+      photoUrls: const [],
+      preferredDate: parseDate(data['preferred_at']),
+      deliveryPreference: data['delivery_preference'] == 'valet'
+          ? DeliveryPreference.valet
+          : DeliveryPreference.selfDropOff,
+      status: statusFromSupabase(data['status'] as String?),
+      createdAt: parseDate(data['created_at']),
+    );
+  }
+
+  /// Serializes draft insert payload for Supabase. [customerId] must come from `auth.uid()`.
+  Map<String, dynamic> toSupabaseDraftMap({
+    required String customerId,
+    required String categoryId,
+  }) {
+    return {
+      'customer_id': customerId,
+      'vehicle_id': vehicleId.trim(),
+      'category_id': categoryId.trim(),
+      'description': description.trim(),
+      'preferred_at': preferredDate?.toUtc().toIso8601String(),
+      'delivery_preference': deliveryPreferenceToSupabase(deliveryPreference),
+      'status': 'draft',
+    };
+  }
 }
 
 class ServiceOfferModel {
@@ -120,5 +168,22 @@ class ServiceOfferModel {
         description: data['description'] as String? ?? '',
         validUntil: (data['validUntil'] as Timestamp?)?.toDate(),
         status: data['status'] as String? ?? 'pending');
+  }
+
+  factory ServiceOfferModel.fromSupabaseMap(Map<String, dynamic> data) {
+    final validUntilRaw = data['valid_until'];
+    return ServiceOfferModel(
+      id: data['id'] as String? ?? '',
+      requestId: data['request_id'] as String? ?? '',
+      mechanicId: data['mechanic_id'] as String? ?? '',
+      mechanicName: (data['mechanic_name'] ?? data['business_name']) as String? ?? '',
+      mechanicRating: (data['mechanic_rating'] as num?)?.toDouble(),
+      reviewCount: (data['review_count'] as num?)?.toInt(),
+      price: (data['amount'] as num?)?.toDouble() ?? 0,
+      durationMinutes: (data['duration_minutes'] as num?)?.toInt() ?? 0,
+      description: data['description'] as String? ?? '',
+      validUntil: validUntilRaw is String ? DateTime.tryParse(validUntilRaw) : null,
+      status: data['status'] as String? ?? 'offered',
+    );
   }
 }
