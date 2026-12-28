@@ -4,16 +4,29 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/supabase/supabase_config.dart';
 import 'mechanic_model.dart';
 
 enum MechanicSort { rating, price, distance, reviews }
 
 class MechanicRepository {
+  MechanicRepository({bool? useSupabase, SupabaseClient? supabaseClient})
+      : useSupabase = useSupabase ?? SupabaseConfig.useSupabaseMechanics,
+        _supabaseClientOverride = supabaseClient;
+
+  final bool useSupabase;
+  final SupabaseClient? _supabaseClientOverride;
+
+  SupabaseClient? get _supabaseClient =>
+      _supabaseClientOverride ?? SupabaseConfig.client;
+
   bool get isConfigured {
+    if (useSupabase) return _supabaseClient != null;
     try { Firebase.app(); return true; } catch (_) { return false; }
   }
 
-  bool get isDemoMode => kDebugMode && !isConfigured;
+  bool get isDemoMode => !useSupabase && kDebugMode && !isConfigured;
 
   static final Set<String> _demoFavorites = <String>{};
   static final _demoFavoriteChanges = StreamController<Set<String>>.broadcast();
@@ -49,10 +62,26 @@ class MechanicRepository {
   ];
 
   String? get uid {
+    if (useSupabase) {
+      try { return _supabaseClient?.auth.currentUser?.id; } catch (_) { return null; }
+    }
     try { return FirebaseAuth.instance.currentUser?.uid; } catch (_) { return null; }
   }
 
   Future<List<MechanicModel>> fetchMechanics() async {
+    if (useSupabase) {
+      final client = _supabaseClient;
+      if (client == null) throw StateError('Supabase yapılandırması eksik.');
+      final rows = await client
+          .from('mechanic_profiles')
+          .select()
+          .eq('is_active', true)
+          .order('display_name', ascending: true);
+      return (rows as List<dynamic>)
+          .cast<Map<String, dynamic>>()
+          .map(MechanicModel.fromSupabaseMap)
+          .toList();
+    }
     if (isDemoMode) return List<MechanicModel>.of(_demoMechanics);
     if (!isConfigured) throw StateError('Firebase yapılandırması eksik.');
     final snapshot = await FirebaseFirestore.instance.collection('mechanics').get();
@@ -60,6 +89,23 @@ class MechanicRepository {
   }
 
   Stream<Set<String>> favoriteIds() {
+    if (useSupabase) {
+      final client = _supabaseClient;
+      final activeUid = uid;
+      if (client == null || activeUid == null) {
+        return Stream.value(const <String>{});
+      }
+      return client
+          .from('mechanic_favorites')
+          .stream(primaryKey: ['user_id', 'mechanic_id'])
+          .eq('user_id', activeUid)
+          .map(
+            (rows) => rows
+                .map((row) => row['mechanic_id'] as String?)
+                .whereType<String>()
+                .toSet(),
+          );
+    }
     if (isDemoMode) return _demoFavoriteIds();
     if (!isConfigured || uid == null) return Stream.value(const {});
     return FirebaseFirestore.instance.collection('users').doc(uid).collection('favoriteMechanics')
@@ -72,6 +118,31 @@ class MechanicRepository {
   }
 
   Future<void> setFavorite(String mechanicId, bool favorite) async {
+    if (useSupabase) {
+      final client = _supabaseClient;
+      if (client == null) throw StateError('Supabase yapılandırması eksik.');
+      final activeUid = uid;
+      if (activeUid == null) {
+        throw StateError('Aktif Supabase oturumu bulunamadı.');
+      }
+      final trimmedMechanicId = mechanicId.trim();
+      if (trimmedMechanicId.isEmpty) {
+        throw ArgumentError.value(mechanicId, 'mechanicId', 'Geçersiz usta kimliği.');
+      }
+      if (favorite) {
+        await client.from('mechanic_favorites').upsert(
+          {'user_id': activeUid, 'mechanic_id': trimmedMechanicId},
+          onConflict: 'user_id,mechanic_id',
+        );
+      } else {
+        await client
+            .from('mechanic_favorites')
+            .delete()
+            .eq('user_id', activeUid)
+            .eq('mechanic_id', trimmedMechanicId);
+      }
+      return;
+    }
     if (isDemoMode) {
       if (favorite) {
         _demoFavorites.add(mechanicId);

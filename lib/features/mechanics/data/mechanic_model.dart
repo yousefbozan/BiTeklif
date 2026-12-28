@@ -65,4 +65,36 @@ class MechanicModel {
       hours: Map<String, String>.from(data['hours'] ?? const {}),
     );
   }
+
+  factory MechanicModel.fromSupabaseMap(Map<String, dynamic> data) {
+    double? number(dynamic value) => (value as num?)?.toDouble();
+    final specializations =
+        List<String>.from(data['specializations'] ?? const <String>[]);
+    final categories = data['categories'] is List
+        ? List<String>.from(data['categories'] as List)
+        : specializations;
+    final services = data['services'] is List
+        ? List<String>.from(data['services'] as List)
+        : specializations;
+    return MechanicModel(
+      id: data['id'] as String? ?? '',
+      name: (data['display_name'] ?? data['name']) as String? ?? '',
+      logoUrl: data['logo_url'] as String?,
+      coverUrl: data['cover_url'] as String?,
+      address: data['address'] as String?,
+      phone: data['phone'] as String?,
+      latitude: number(data['latitude']),
+      longitude: number(data['longitude']),
+      categories: categories,
+      services: services,
+      rating: number(data['rating']),
+      reviewCount: (data['review_count'] as num?)?.toInt(),
+      startingPrice: number(data['starting_price']),
+      distanceKm: number(data['distance_km']),
+      isOpen: (data['is_open'] ?? data['is_active']) as bool?,
+      verified: (data['is_verified'] ?? data['verified']) as bool? ?? false,
+      gallery: List<String>.from(data['gallery'] ?? const <String>[]),
+      hours: Map<String, String>.from(data['hours'] ?? const <String, String>{}),
+    );
+  }
 }

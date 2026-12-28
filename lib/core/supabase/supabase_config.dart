@@ -7,6 +7,8 @@ class SupabaseConfig {
   static const legacyAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
   static const useSupabaseVehicles =
       bool.fromEnvironment('USE_SUPABASE_VEHICLES', defaultValue: false);
+  static const useSupabaseMechanics =
+      bool.fromEnvironment('USE_SUPABASE_MECHANICS', defaultValue: false);
   static String get key => publishableKey.isNotEmpty ? publishableKey : legacyAnonKey;
   static bool get isConfigured => url.isNotEmpty && key.isNotEmpty;
   static SupabaseClient? get client {
