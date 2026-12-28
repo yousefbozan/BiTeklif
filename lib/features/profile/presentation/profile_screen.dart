@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../roles/data/role_workspace_repository.dart';
 import '../data/profile_model.dart';
 import '../data/profile_repository.dart';
 
@@ -478,6 +479,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               busy: _busy,
               onSwitchRole: (role, {businessId}) =>
                   _switchRole(profile, role, businessId: businessId),
+              onOpenPanel: () => context.push(
+                RoleWorkspaceRepository.routeForRole(profile.activeRole),
+              ),
               onRequestOnboarding: _openOnboardingSheet,
             ),
             const SizedBox(height: 16),
@@ -673,12 +677,14 @@ class _RoleContextCard extends StatelessWidget {
     required this.profile,
     required this.busy,
     required this.onSwitchRole,
+    required this.onOpenPanel,
     required this.onRequestOnboarding,
   });
 
   final ProfileModel profile;
   final bool busy;
   final void Function(AppUserRole role, {String? businessId}) onSwitchRole;
+  final VoidCallback onOpenPanel;
   final VoidCallback onRequestOnboarding;
 
   @override
@@ -749,10 +755,20 @@ class _RoleContextCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          TextButton.icon(
-            onPressed: busy ? null : onRequestOnboarding,
-            icon: const Icon(Icons.add_business_outlined, size: 18),
-            label: const Text('Partner Rolü Başvurusu Yap'),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: busy ? null : onOpenPanel,
+                icon: const Icon(Icons.dashboard_outlined, size: 18),
+                label: const Text('Rol Panelini Aç'),
+              ),
+              TextButton.icon(
+                onPressed: busy ? null : onRequestOnboarding,
+                icon: const Icon(Icons.add_business_outlined, size: 18),
+                label: const Text('Partner Rolü Başvurusu Yap'),
+              ),
+            ],
           ),
         ],
       ),

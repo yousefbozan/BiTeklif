@@ -12,7 +12,9 @@ import 'package:king_auto/features/maintenance/presentation/maintenance_history_
 import 'package:king_auto/features/quotes/presentation/quote_comparison_screen.dart';
 import 'package:king_auto/features/reviews/presentation/reviews_screen.dart';
 import 'package:king_auto/features/reviews/presentation/write_review_screen.dart';
+import 'package:king_auto/features/profile/data/profile_model.dart';
 import 'package:king_auto/features/profile/presentation/profile_screen.dart';
+import 'package:king_auto/features/roles/presentation/role_panels.dart';
 import 'package:king_auto/features/mechanics/presentation/saved_mechanics_screen.dart';
 import 'package:king_auto/features/mechanics/presentation/mechanic_profile_screen.dart';
 import 'package:king_auto/features/mechanics/data/mechanic_model.dart';
@@ -217,6 +219,36 @@ final appRouter = GoRouter(
       builder: (context, state) => ServiceJobDetailsScreen(
         jobId: state.pathParameters['jobId']!,
       ),
+    ),
+    GoRoute(
+      path: '/workspace/customer',
+      name: 'workspace_customer',
+      builder: (context, state) =>
+          const RoleWorkspaceScreen(role: AppUserRole.customer),
+    ),
+    GoRoute(
+      path: '/workspace/mechanic',
+      name: 'workspace_mechanic',
+      builder: (context, state) =>
+          const RoleWorkspaceScreen(role: AppUserRole.mechanic),
+    ),
+    GoRoute(
+      path: '/workspace/valet',
+      name: 'workspace_valet',
+      builder: (context, state) =>
+          const RoleWorkspaceScreen(role: AppUserRole.valet),
+    ),
+    GoRoute(
+      path: '/workspace/business',
+      name: 'workspace_business',
+      builder: (context, state) =>
+          const RoleWorkspaceScreen(role: AppUserRole.business),
+    ),
+    GoRoute(
+      path: '/workspace/tow-truck',
+      name: 'workspace_tow_truck',
+      builder: (context, state) =>
+          const RoleWorkspaceScreen(role: AppUserRole.towTruck),
     ),
     GoRoute(
       path: '/screen/09',
