@@ -60,6 +60,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           KING_AI_BACKEND_URL: ${{ secrets.KING_AI_BACKEND_URL }}
+          TERMS_OF_USE_URL: ${{ secrets.TERMS_OF_USE_URL }}
+          KVKK_NOTICE_URL: ${{ secrets.KVKK_NOTICE_URL }}
+          PRIVACY_POLICY_URL: ${{ secrets.PRIVACY_POLICY_URL }}
         run: |
           missing=()
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD \
@@ -111,6 +114,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           KING_AI_BACKEND_URL: ${{ secrets.KING_AI_BACKEND_URL }}
+          TERMS_OF_USE_URL: ${{ secrets.TERMS_OF_USE_URL }}
+          KVKK_NOTICE_URL: ${{ secrets.KVKK_NOTICE_URL }}
+          PRIVACY_POLICY_URL: ${{ secrets.PRIVACY_POLICY_URL }}
         run: |
           umask 077
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/release.jks"
@@ -122,7 +128,10 @@ jobs:
             printf 'keyPassword=%s\n' "${ANDROID_KEY_PASSWORD//\\/\\\\}"
           } > android/key.properties
           jq -n '{SUPABASE_URL: env.SUPABASE_URL, SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
-            KING_AI_BACKEND_URL: (env.KING_AI_BACKEND_URL // "")}' > "$RUNNER_TEMP/app.json"
+            KING_AI_BACKEND_URL: (env.KING_AI_BACKEND_URL // ""),
+            TERMS_OF_USE_URL: (env.TERMS_OF_USE_URL // ""),
+            KVKK_NOTICE_URL: (env.KVKK_NOTICE_URL // ""),
+            PRIVACY_POLICY_URL: (env.PRIVACY_POLICY_URL // "")}' > "$RUNNER_TEMP/app.json"
           # The 8 GB heap in gradle.properties does not fit the runner.
           mkdir -p ~/.gradle
           echo 'org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G' >> ~/.gradle/gradle.properties
