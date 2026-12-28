@@ -15,7 +15,10 @@ Sunucu bilgileri derleme sırasında verilir. Değerleri Git dışındaki `supab
 {
   "SUPABASE_URL": "https://<proje>.supabase.co",
   "SUPABASE_PUBLISHABLE_KEY": "<publishable anahtar>",
-  "KING_AI_BACKEND_URL": "https://<ai-gateway-adresi>"
+  "KING_AI_BACKEND_URL": "https://<ai-gateway-adresi>",
+  "TERMS_OF_USE_URL": "https://<onayli-kullanim-kosullari-url>",
+  "KVKK_NOTICE_URL": "https://<onayli-kvkk-url>",
+  "PRIVACY_POLICY_URL": "https://<onayli-gizlilik-url>"
 }
 ```
 

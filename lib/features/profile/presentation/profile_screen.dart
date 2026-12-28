@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/config/legal_document_urls.dart';
 
 import '../../../core/errors/friendly_error.dart';
 import '../../../core/theme/app_colors.dart';
@@ -91,8 +92,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _pickAndUploadAvatar() async {
     setState(() => _busy = true);
     try {
-      final image =
-          await pickImage(maxBytes: ProfileRepository.maxAvatarBytes);
+      final image = await pickImage(maxBytes: ProfileRepository.maxAvatarBytes);
       if (image == null) return;
       final signedUrl = await _repository.uploadAvatar(
         bytes: image.bytes,
@@ -115,8 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context,
       title: 'Profili Düzenle',
       fields: [
-        SheetField(
-            key: 'first', label: 'Ad', initial: profile.firstName ?? ''),
+        SheetField(key: 'first', label: 'Ad', initial: profile.firstName ?? ''),
         SheetField(
             key: 'last', label: 'Soyad', initial: profile.lastName ?? ''),
         SheetField(
@@ -200,7 +199,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 8),
                   const Text(
                     'Partner rolleri doğrulama sonrasında platform yöneticisi tarafından onaylanır.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    style:
+                        TextStyle(fontSize: 13, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<AppUserRole>(
@@ -223,7 +223,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         setModalState(() => selectedRole = value);
                       }
                     },
-                    decoration: const InputDecoration(labelText: 'Başvurulan Rol'),
+                    decoration:
+                        const InputDecoration(labelText: 'Başvurulan Rol'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -408,8 +409,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Stack(
       children: [
         ListView(
-          padding: const EdgeInsets.fromLTRB(
-              20, 8, 20, KingAiFab.listBottomPadding),
+          padding:
+              const EdgeInsets.fromLTRB(20, 8, 20, KingAiFab.listBottomPadding),
           children: [
             if (widget.isOffline)
               Container(
@@ -506,24 +507,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: 'Kullanım Koşulları',
                   onTap: () => _openAgreementSheet(
                     'Kullanım Koşulları',
-                    const _AgreementDocument(
+                    _AgreementDocument(
                       placeholderText:
-                          'Approved legal text will be added here before release.',
-                      // TODO: Replace with approved text and its canonical URL.
-                      url: null,
+                          'Onayli hukuki metin ve baglanti eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.termsOfUse,
+                      ),
                     ),
                   ),
                 ),
                 _MenuRowData(
                   icon: Icons.privacy_tip_outlined,
-                  title: 'KVKK ve Gizlilik Politikası',
+                  title: 'KVKK Aydınlatma Metni',
                   onTap: () => _openAgreementSheet(
-                    'KVKK ve Gizlilik Politikası',
-                    const _AgreementDocument(
+                    'KVKK Aydınlatma Metni',
+                    _AgreementDocument(
                       placeholderText:
-                          'Approved legal text will be added here before release.',
-                      // TODO: Replace with approved text and its canonical URL.
-                      url: null,
+                          'Onayli hukuki metin ve baglanti eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.kvkkNotice,
+                      ),
+                    ),
+                  ),
+                ),
+                _MenuRowData(
+                  icon: Icons.policy_outlined,
+                  title: 'Gizlilik Politikası',
+                  onTap: () => _openAgreementSheet(
+                    'Gizlilik Politikası',
+                    _AgreementDocument(
+                      placeholderText:
+                          'Onayli gizlilik metni ve baglantisi eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.privacyPolicy,
+                      ),
                     ),
                   ),
                 ),
@@ -550,7 +567,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _AgreementDocument {
-  const _AgreementDocument({required this.placeholderText, this.url});
+  _AgreementDocument({required this.placeholderText, this.url});
 
   final String placeholderText;
   final String? url;
@@ -733,7 +750,8 @@ class _RoleContextCard extends StatelessWidget {
                 ),
               for (final membership in profile.businessMemberships)
                 ChoiceChip(
-                  label: Text('${membership.businessName} (${membership.memberRoleLabel})'),
+                  label: Text(
+                      '${membership.businessName} (${membership.memberRoleLabel})'),
                   selected: profile.activeRole == AppUserRole.business &&
                       profile.activeBusinessId == membership.businessId,
                   onSelected: busy || membership.businessStatus != 'active'
@@ -858,7 +876,9 @@ class _MenuGroupCard extends StatelessWidget {
             ListTile(
               leading: Icon(
                 items[i].icon,
-                color: items[i].destructive ? const Color(0xFFDC2626) : AppColors.navy,
+                color: items[i].destructive
+                    ? const Color(0xFFDC2626)
+                    : AppColors.navy,
               ),
               title: Text(
                 items[i].title,
@@ -869,9 +889,8 @@ class _MenuGroupCard extends StatelessWidget {
                       : AppColors.textPrimary,
                 ),
               ),
-              subtitle: items[i].subtitle != null
-                  ? Text(items[i].subtitle!)
-                  : null,
+              subtitle:
+                  items[i].subtitle != null ? Text(items[i].subtitle!) : null,
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: items[i].onTap,
             ),
