@@ -47,6 +47,13 @@ class VehicleModel {
   final DateTime? cascoDueDate;
   final bool isDefault;
 
+  String get title {
+    final text = '$brand $model'.trim();
+    return text.isEmpty ? 'Araç bilgisi eksik' : text;
+  }
+
+  String get plateLabel => plate.trim().isEmpty ? 'Plaka yok' : plate.trim();
+
   factory VehicleModel.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
   ) {

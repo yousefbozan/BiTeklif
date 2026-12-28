@@ -117,7 +117,7 @@ void main() {
     expect(find.text('Aktif Rol'), findsOneWidget);
     expect(find.text('Müşteri'), findsWidgets);
     expect(find.text('Usta'), findsOneWidget);
-    expect(find.text('Maslak Oto (owner)'), findsOneWidget);
+    expect(find.text('Maslak Oto (Sahip)'), findsOneWidget);
     expect(find.text('Garajım'), findsWidgets);
     await tester.scrollUntilVisible(
       find.text('Bildirim Tercihleri'),

@@ -1,36 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/utils/formatters.dart';
+import 'package:king_auto/core/utils/image_input.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
+import 'package:king_auto/features/mechanics/data/mechanic_model.dart';
+import 'package:king_auto/features/mechanics/data/mechanic_repository.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 import '../data/service_request_model.dart';
 import '../data/service_request_repository.dart';
 
 class ServiceRequestScreen extends StatefulWidget {
-  const ServiceRequestScreen({super.key});
+  const ServiceRequestScreen(
+      {super.key, this.categoryId, this.businessId, this.draft});
+
+  final String? categoryId;
+  final String? businessId;
+
+  /// An unsent request to complete instead of creating a new one.
+  final ServiceRequestModel? draft;
+
   @override
   State<ServiceRequestScreen> createState() => _ServiceRequestState();
 }
+
+typedef _FormData = ({
+  List<VehicleModel> vehicles,
+  List<ServiceCategory> categories,
+  List<MechanicModel> mechanics,
+});
 
 class _ServiceRequestState extends State<ServiceRequestScreen> {
   final _requests = ServiceRequestRepository();
   final _vehiclesRepository = VehicleRepository();
   final _description = TextEditingController();
-  late Future<List<VehicleModel>> _vehicles;
-  final _categories = const [
-    'Periyodik bakım',
-    'Motor arızası',
-    'Fren sistemi',
-    'Lastik ve jant',
-    'Elektrik ve elektronik',
-    'Klima',
-    'Kaporta ve boya',
-    'Şanzıman',
-    'Diğer'
-  ];
+  final _mechanicsRepository = MechanicRepository();
+  final List<RequestPhoto> _photos = [];
+  final Set<String> _businessIds = {};
+  String? _draftId;
   int _step = 0;
   VehicleModel? _vehicle;
-  String _category = 'Periyodik bakım';
+  ServiceCategory? _category;
   DateTime? _date;
   String? _time;
   DeliveryPreference _delivery = DeliveryPreference.selfDropOff;
@@ -40,7 +52,28 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
   @override
   void initState() {
     super.initState();
-    _vehicles = _vehiclesRepository.fetchVehicles();
+    final draft = widget.draft;
+    if (draft != null) {
+      _draftId = draft.id;
+      _description.text = draft.description;
+      _delivery = draft.deliveryPreference;
+    }
+    if (widget.businessId != null) _businessIds.add(widget.businessId!);
+  }
+
+  Future<_FormData> _load() async {
+    final results = await Future.wait([
+      _vehiclesRepository.fetchVehicles(),
+      _requests.fetchCategories(),
+      _mechanicsRepository.fetchMechanics(),
+    ]);
+    return (
+      vehicles: results[0] as List<VehicleModel>,
+      categories: results[1] as List<ServiceCategory>,
+      mechanics: (results[2] as List<MechanicModel>)
+          .where((item) => item.businessId != null)
+          .toList(),
+    );
   }
 
   @override
@@ -55,43 +88,68 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
       backgroundColor: AppColors.surface,
       appBar: AppBar(
           leading: IconButton(
-              onPressed: () => context.pop(),
+              tooltip: 'Geri',
+              onPressed: () => goBack(context),
               icon: const Icon(Icons.arrow_back_ios_new_rounded)),
           title: const Text('Servis talebi oluştur',
               style: TextStyle(fontWeight: FontWeight.w800))),
-      body: FutureBuilder<List<VehicleModel>>(
-        future: _vehicles,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _Message(
-                title: 'Araçlar yüklenemedi',
-                message: snapshot.error.toString(),
-                button: 'Garaja git',
-                onTap: () => context.go('/screen/26'));
-          }
-          final vehicles = snapshot.data ?? const <VehicleModel>[];
-          if (vehicles.isEmpty) {
-            return _Message(
-                title: 'Önce bir araç ekleyin',
-                message: 'Talep oluşturmak için kayıtlı araç gerekir.',
-                button: 'Araç ekle',
-                onTap: () => context.push('/screen/06'));
-          }
-          _vehicle ??= vehicles.firstWhere((item) => item.isDefault,
-              orElse: () => vehicles.first);
-          return Column(children: [
-            Expanded(
-                child: ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [_progress, _body(vehicles)])),
-            _footer
-          ]);
-        },
+      body: SessionGate(
+        description: 'Servis talebi oluşturmak için giriş yapın.',
+        builder: (_) => AsyncLoader<_FormData>(
+          load: _load,
+          builder: (context, data, reload) {
+            if (data.vehicles.isEmpty) {
+              return AppStateView(
+                  icon: Icons.directions_car_outlined,
+                  title: 'Önce bir araç ekleyin',
+                  description: 'Talep oluşturmak için kayıtlı araç gerekir.',
+                  actionLabel: 'Araç ekle',
+                  onAction: () async {
+                    await context.push('/screen/06');
+                    await reload();
+                  });
+            }
+            if (data.categories.isEmpty) {
+              return const AppStateView(
+                  icon: Icons.category_outlined,
+                  title: 'Hizmet kategorisi bulunamadı',
+                  description: 'Şu anda talep açılabilecek bir hizmet yok.');
+            }
+            _selectDefaults(data);
+            return Column(children: [
+              Expanded(
+                  child: ListView(
+                      padding: const EdgeInsets.all(20),
+                      children: [
+                    _progress,
+                    _body(data),
+                    if (_error != null)
+                      Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Text(_error!,
+                              style:
+                                  const TextStyle(color: Color(0xFFDC2626)))),
+                  ])),
+              _footer
+            ]);
+          },
+        ),
       ),
     );
+  }
+
+  void _selectDefaults(_FormData data) {
+    final vehicles = data.vehicles;
+    final vehicleId = _vehicle?.id ?? widget.draft?.vehicleId;
+    _vehicle = vehicles.firstWhere((item) => item.id == vehicleId,
+        orElse: () => vehicles.firstWhere((item) => item.isDefault,
+            orElse: () => vehicles.first));
+    final categoryId =
+        _category?.id ?? widget.draft?.categoryId ?? widget.categoryId;
+    _category = data.categories.firstWhere((item) => item.id == categoryId,
+        orElse: () => data.categories.first);
+    final available = data.mechanics.map((item) => item.businessId).toSet();
+    _businessIds.removeWhere((id) => !available.contains(id));
   }
 
   Widget get _progress =>
@@ -103,14 +161,14 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
         LinearProgressIndicator(value: (_step + 1) / 7),
         const SizedBox(height: 24)
       ]);
-  Widget _body(List<VehicleModel> vehicles) => switch (_step) {
-        0 => _vehicleStep(vehicles),
-        1 => _categoryStep,
+  Widget _body(_FormData data) => switch (_step) {
+        0 => _vehicleStep(data.vehicles),
+        1 => _categoryStep(data.categories),
         2 => _descriptionStep,
         3 => _dateStep,
-        4 => _serviceStep,
+        4 => _serviceStep(data.mechanics),
         5 => _deliveryStep,
-        _ => _reviewStep
+        _ => _reviewStep(data.mechanics)
       };
   Widget _heading(String title, String subtitle) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -134,19 +192,14 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
               _vehicle?.id == vehicle.id,
               () => setState(() => _vehicle = vehicle))
       ]);
-  Widget get _categoryStep =>
+  Widget _categoryStep(List<ServiceCategory> categories) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _heading(
             'Hangi hizmete ihtiyacınız var?', 'Bir hizmet kategorisi seçin.'),
         const SizedBox(height: 18),
-        DropdownButtonFormField<String>(
-            value: _category,
-            items: _categories
-                .map((item) => DropdownMenuItem(value: item, child: Text(item)))
-                .toList(),
-            onChanged: (value) =>
-                setState(() => _category = value ?? _category),
-            decoration: const InputDecoration(labelText: 'Hizmet kategorisi'))
+        for (final item in categories)
+          _choice(item.name, item.description ?? '', _category?.id == item.id,
+              () => setState(() => _category = item))
       ]);
   Widget get _descriptionStep =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -160,11 +213,37 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
                 hintText: 'Örn. Fren yaparken ses geliyor...',
                 alignLabelWithHint: true)),
         const SizedBox(height: 16),
+        if (_photos.isNotEmpty) ...[
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final photo in _photos)
+              Stack(children: [
+                ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(photo.bytes,
+                        width: 84, height: 84, fit: BoxFit.cover)),
+                Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton.filled(
+                        tooltip: 'Fotoğrafı kaldır',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 16,
+                        onPressed: () => setState(() => _photos.remove(photo)),
+                        icon: const Icon(Icons.close_rounded))),
+              ])
+          ]),
+          const SizedBox(height: 12),
+        ],
         OutlinedButton.icon(
-            onPressed: null,
+            onPressed: _photos.length >= ServiceRequestRepository.maxPhotos
+                ? null
+                : _addPhoto,
             icon: const Icon(Icons.add_a_photo_outlined),
-            label: const Text('Fotoğraf ekle')),
-        const Text('Fotoğraf yükleme altyapısı henüz yapılandırılmadı.',
+            label: Text(
+                'Fotoğraf ekle (${_photos.length}/${ServiceRequestRepository.maxPhotos})')),
+        const SizedBox(height: 6),
+        const Text(
+            'Fotoğrafları yalnızca siz ve talebi ilettiğiniz işletmeler görebilir.',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12))
       ]);
   Widget get _dateStep =>
@@ -178,7 +257,7 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
                 color: AppColors.blue),
             title: Text(_date == null
                 ? 'Tarih seçin'
-                : '${_date!.day}.${_date!.month}.${_date!.year}'),
+                : formatDate(_date!)),
             onTap: _pickDate),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
@@ -195,16 +274,48 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
             onChanged: (value) => setState(() => _time = value),
             decoration: const InputDecoration(labelText: 'Uygun saat'))
       ]);
-  Widget get _serviceStep =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _heading('Servis seçimi', 'Talebiniz uygun işletmelere iletilecek.'),
-        const SizedBox(height: 18),
+  Widget _serviceStep(List<MechanicModel> mechanics) {
+    final businesses = <String, List<MechanicModel>>{};
+    for (final item in mechanics) {
+      businesses.putIfAbsent(item.businessId!, () => []).add(item);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _heading('Servis seçimi',
+          'Talebiniz yalnızca seçtiğiniz işletmelere iletilir (en fazla 10).'),
+      const SizedBox(height: 18),
+      if (businesses.isEmpty)
         const Card(
             child: Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                    'İşletme paneli hazır olduğunda uygun işletmeler bu talebe teklif gönderebilir.')))
-      ]);
+                    'Şu anda talep kabul eden bir işletme yok. Daha sonra tekrar deneyin.'))),
+      for (final entry in businesses.entries)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: CheckboxListTile(
+            value: _businessIds.contains(entry.key),
+            onChanged: (selected) => setState(() {
+              if (selected != true) {
+                _businessIds.remove(entry.key);
+              } else if (_businessIds.length < 10) {
+                _businessIds.add(entry.key);
+              }
+            }),
+            title: Text(entry.value.first.businessName ?? 'İşletme',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text([
+              if (entry.value.first.address != null) entry.value.first.address!,
+              entry.value
+                  .map((item) => item.rating == null
+                      ? item.name
+                      : '${item.name} ★ ${item.rating!.toStringAsFixed(1)}')
+                  .join(', '),
+            ].join('\n')),
+          ),
+        ),
+    ]);
+  }
+
   Widget get _deliveryStep =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _heading(
@@ -221,31 +332,34 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
             _delivery == DeliveryPreference.valet,
             () => setState(() => _delivery = DeliveryPreference.valet))
       ]);
-  Widget get _reviewStep =>
+  Widget _reviewStep(List<MechanicModel> mechanics) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _heading('Talebinizi kontrol edin',
             'Göndermeden önce bilgileri doğrulayın.'),
         const SizedBox(height: 18),
         _summary('Araç',
             '${_vehicle!.brand} ${_vehicle!.model} • ${_vehicle!.plate}'),
-        _summary('Hizmet', _category),
+        _summary('Hizmet', _category!.name),
+        _summary('Açıklama', _description.text.trim()),
+        if (_photos.isNotEmpty)
+          _summary('Fotoğraf', '${_photos.length} fotoğraf'),
         _summary(
-            'Açıklama',
-            _description.text.isEmpty
-                ? 'Açıklama eklenmedi'
-                : _description.text),
+            'İşletmeler',
+            {
+              for (final item in mechanics)
+                if (_businessIds.contains(item.businessId))
+                  item.businessName ?? 'İşletme'
+            }.join(', ')),
         _summary(
             'Tarih',
             _date == null
                 ? 'Belirtilmedi'
-                : '${_date!.day}.${_date!.month}.${_date!.year} • ${_time ?? 'Saat belirtilmedi'}'),
+                : '${formatDate(_date!)} • ${_time ?? 'Saat belirtilmedi'}'),
         _summary(
             'Teslim',
             _delivery == DeliveryPreference.valet
                 ? 'Vale hizmeti'
                 : 'Kendim götüreceğim'),
-        if (_error != null)
-          Text(_error!, style: const TextStyle(color: Colors.red))
       ]);
   Widget _summary(String label, String value) => ListTile(
       contentPadding: EdgeInsets.zero,
@@ -257,6 +371,7 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
           String title, String subtitle, bool selected, VoidCallback onTap) =>
       Card(
           color: selected ? const Color(0xFFEAF1FF) : AppColors.white,
+          margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
               onTap: onTap,
               leading: Icon(
@@ -266,7 +381,7 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
                   color: selected ? AppColors.blue : AppColors.textSecondary),
               title: Text(title,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(subtitle)));
+              subtitle: subtitle.isEmpty ? null : Text(subtitle)));
   Widget get _footer => SafeArea(
       top: false,
       child: Padding(
@@ -276,7 +391,10 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
               Expanded(
                   child: OutlinedButton(
                       onPressed:
-                          _loading ? null : () => setState(() => _step--),
+                          _loading ? null : () => setState(() {
+                                _step--;
+                                _error = null;
+                              }),
                       child: const Text('Geri'))),
             if (_step > 0) const SizedBox(width: 10),
             Expanded(
@@ -299,9 +417,44 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
     if (date != null) setState(() => _date = date);
   }
 
+  Future<void> _addPhoto() async {
+    try {
+      final image = await pickImage();
+      if (image == null || !mounted) return;
+      setState(() => _photos.add(RequestPhoto(
+          bytes: image.bytes,
+          extension: image.extension,
+          mimeType: image.mimeType)));
+    } catch (error) {
+      if (mounted) showMessage(context, friendlyError(error));
+    }
+  }
+
+  DateTime get _preferredAt => DateTime(_date!.year, _date!.month, _date!.day,
+      int.parse(_time!.substring(0, 2)));
+
+  String? get _stepProblem {
+    if (_step == 2 && _description.text.trim().isEmpty) {
+      return 'Lütfen sorunu veya talebinizi kısaca açıklayın.';
+    }
+    if (_step == 3) {
+      if (_date == null || _time == null) {
+        return 'Lütfen tarih ve saat seçin.';
+      }
+      if (_preferredAt.isBefore(DateTime.now())) {
+        return 'Seçtiğiniz saat geçti. Daha ileri bir saat seçin.';
+      }
+    }
+    if (_step == 4 && _businessIds.isEmpty) {
+      return 'Lütfen en az bir işletme seçin.';
+    }
+    return null;
+  }
+
   void _next() {
-    if (_step == 3 && (_date == null || _time == null)) {
-      setState(() => _error = 'Lütfen tarih ve saat seçin.');
+    final problem = _stepProblem;
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
     if (_step < 6) {
@@ -320,56 +473,39 @@ class _ServiceRequestState extends State<ServiceRequestScreen> {
       _error = null;
     });
     try {
-      final request = await _requests.createRequest(ServiceRequestModel(
-          id: '',
-          userUid: _requests.uid ?? '',
-          vehicleId: _vehicle!.id,
-          serviceCategory: _category,
-          description: _description.text.trim(),
-          preferredDate: _date,
-          timeSlot: _time,
-          deliveryPreference: _delivery,
-          status: ServiceRequestStatus.submitted));
+      final request = await _requests.createRequest(
+        ServiceRequestModel(
+            id: '',
+            userUid: _requests.uid ?? '',
+            vehicleId: _vehicle!.id,
+            serviceCategory: _category!.name,
+            categoryId: _category!.id,
+            description: _description.text.trim(),
+            preferredDate: _preferredAt,
+            timeSlot: _time,
+            deliveryPreference: _delivery,
+            status: ServiceRequestStatus.submitted),
+        businessIds: _businessIds.toList(),
+        photos: List.of(_photos),
+        draftId: _draftId,
+        onDraftSaved: (id) => _draftId = id,
+        onPhotoUploaded: _photos.remove,
+      );
       if (mounted) {
         if (_delivery == DeliveryPreference.valet) {
-          context.go('/screen/11', extra: request.id);
+          context.go('/screen/11?request=${request.id}');
         } else {
-          context.go('/screen/21', extra: request);
+          context.go('/screen/21');
         }
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = _draftId == null
+            ? friendlyError(error)
+            : '${friendlyError(error)}\nTalebiniz taslak olarak kaydedildi; tekrar göndermeyi deneyebilirsiniz.');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
-}
-
-class _Message extends StatelessWidget {
-  const _Message(
-      {required this.title,
-      required this.message,
-      required this.button,
-      required this.onTap});
-  final String title;
-  final String message;
-  final String button;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Center(
-      child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.info_outline_rounded,
-                size: 50, color: AppColors.blue),
-            const SizedBox(height: 12),
-            Text(title,
-                textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 18),
-            FilledButton(onPressed: onTap, child: Text(button))
-          ])));
 }

@@ -49,6 +49,14 @@ class VehicleRepository {
     return vehicles;
   }
 
+  /// Null when the vehicle does not exist or belongs to someone else.
+  Future<VehicleModel?> fetchVehicle(String id) async {
+    for (final vehicle in await fetchVehicles()) {
+      if (vehicle.id == id) return vehicle;
+    }
+    return null;
+  }
+
   Future<VehicleModel> addVehicle(VehicleModel vehicle) async {
     _requireReady();
     final uid = currentUid!;

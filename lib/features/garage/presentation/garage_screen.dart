@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
+import 'package:king_auto/features/king_ai/presentation/king_ai_fab.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 
@@ -13,16 +15,11 @@ class GarageScreen extends StatefulWidget {
 
 class _GarageScreenState extends State<GarageScreen> {
   final _repository = VehicleRepository();
-  late Future<List<VehicleModel>> _vehiclesFuture;
 
-  @override
-  void initState() {
-    super.initState();
-    _vehiclesFuture = _repository.fetchVehicles();
-  }
-
-  void _reload() {
-    setState(() => _vehiclesFuture = _repository.fetchVehicles());
+  Future<void> _open(String route, Future<void> Function() reload,
+      {Object? extra}) async {
+    await context.push(route, extra: extra);
+    await reload();
   }
 
   @override
@@ -44,44 +41,28 @@ class _GarageScreenState extends State<GarageScreen> {
           ),
         ),
       ),
-      body: FutureBuilder<List<VehicleModel>>(
-        future: _vehiclesFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _GarageEmptyState(
-              icon: Icons.cloud_off_outlined,
-              title: 'Araçlar yüklenemedi',
-              description: !_repository.isConfigured
-                  ? 'Firebase yapılandırması bulunamadı. Araç verileri henüz erişilemiyor.'
-                  : snapshot.error is StateError
-                      ? 'Aktif oturum bulunamadı.'
-                      : 'Veriler şu anda yüklenemiyor. Bağlantınızı kontrol edin.',
-              actionLabel: 'Araç ekle',
-              onAction: () => context.push('/screen/06'),
-              onRetry: _repository.isConfigured ? _reload : null,
-            );
-          }
-          final vehicles = snapshot.data ?? const <VehicleModel>[];
+      floatingActionButton: const KingAiFab(),
+      body: SessionGate(
+        description: 'Garajınızı görmek için giriş yapın.',
+        builder: (_) => AsyncLoader<List<VehicleModel>>(
+        load: _repository.fetchVehicles,
+        builder: (context, vehicles, reload) {
           if (vehicles.isEmpty) {
-            return _GarageEmptyState(
+            return AppStateView(
               icon: Icons.directions_car_outlined,
               title: 'Henüz aracınız yok',
               description:
                   'Aracınızı ekleyin; bakım ve servis bilgileriniz tek yerde takip edilsin.',
               actionLabel: 'Araç ekle',
-              onAction: () => context.push('/screen/06'),
-              onRetry: _reload,
+              onAction: () => _open('/screen/06', reload),
             );
           }
           return ListView(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
               20,
               12,
               20,
-              24 + MediaQuery.paddingOf(context).bottom,
+              KingAiFab.listBottomPadding,
             ),
             children: [
               for (final vehicle in vehicles)
@@ -89,12 +70,12 @@ class _GarageScreenState extends State<GarageScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _VehicleCard(
                     vehicle: vehicle,
-                    onTap: () => context.push('/screen/27', extra: vehicle),
+                    onTap: () => _open('/screen/27', reload, extra: vehicle),
                   ),
                 ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => context.push('/screen/06'),
+                onPressed: () => _open('/screen/06', reload),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(54),
                   foregroundColor: AppColors.blue,
@@ -112,85 +93,7 @@ class _GarageScreenState extends State<GarageScreen> {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _GarageEmptyState extends StatelessWidget {
-  const _GarageEmptyState({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.actionLabel,
-    required this.onAction,
-    this.onRetry,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-  final String actionLabel;
-  final VoidCallback onAction;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const SizedBox(height: 48),
-        Container(
-          width: 96,
-          height: 96,
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF1FF),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Icon(icon, color: AppColors.blue, size: 44),
-        ),
-        const SizedBox(height: 22),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          description,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AppColors.textSecondary,
-            fontSize: 13,
-            height: 1.45,
-          ),
-        ),
-        const SizedBox(height: 24),
-        FilledButton(
-          onPressed: onAction,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(54),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          child: Text(actionLabel),
-        ),
-        if (onRetry != null) ...[
-          const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: onRetry,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(54),
-            ),
-            child: const Text('Tekrar dene'),
-          ),
-        ],
-      ],
+      )),
     );
   }
 }
@@ -240,7 +143,7 @@ class _VehicleCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${vehicle.brand} ${vehicle.model}',
+                      vehicle.title,
                       style: const TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 16,
@@ -249,7 +152,7 @@ class _VehicleCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '${vehicle.plate}  •  ${vehicle.mileage} km',
+                      '${vehicle.plateLabel}  •  ${vehicle.mileage} km',
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,

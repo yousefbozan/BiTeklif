@@ -4,7 +4,7 @@
 -- every authorization assertion below switches to anon/authenticated and
 -- verifies that the effective role does not have BYPASSRLS.
 begin;
-select plan(220);
+select plan(322);
 
 -- Catalog/schema checks (one assertion each).
 select has_table('public', 'profiles', 'profiles table exists');
@@ -379,9 +379,9 @@ select has_index('public', 'service_delivery_records', 'service_delivery_records
 select ok(exists (select 1 from pg_constraint where conname = 'car_wash_reservations_slot_nonempty' and conrelid = 'public.car_wash_reservations'::regclass and contype = 'c'), 'empty car-wash slots are rejected by a check constraint');
 select ok(exists (select 1 from pg_constraint where conname = 'car_wash_reservations_slot_nonempty' and conrelid = 'public.car_wash_reservations'::regclass and not convalidated), 'empty-slot check is NOT VALID and does not claim old rows were scanned');
 select ok(not exists (select 1 from pg_constraint where conrelid = 'public.valet_assignments'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%towing_request_id%' and pg_get_constraintdef(oid) ilike '%inspection_request_id%'), 'no exact-one valet parent constraint was added');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.advance_service_job(uuid,text,text)'::regprocedure), 'advance_service_job is SECURITY DEFINER with a fixed search_path');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.confirm_service_delivery(uuid)'::regprocedure), 'confirm_service_delivery is SECURITY DEFINER with a fixed search_path');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.decide_service_job_approval(uuid,boolean)'::regprocedure), 'decide_service_job_approval is SECURITY DEFINER with a fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.advance_service_job(uuid,text,text)'::regprocedure), 'advance_service_job is SECURITY DEFINER with a fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.confirm_service_delivery(uuid)'::regprocedure), 'confirm_service_delivery is SECURITY DEFINER with a fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.decide_service_job_approval(uuid,boolean)'::regprocedure), 'decide_service_job_approval is SECURITY DEFINER with a fixed search_path');
 select ok(has_function_privilege('authenticated', 'public.advance_service_job(uuid,text,text)', 'execute'), 'authenticated can execute advance_service_job');
 select ok(not has_function_privilege('anon', 'public.advance_service_job(uuid,text,text)', 'execute'), 'anon cannot execute advance_service_job');
 select ok(not has_function_privilege('public', 'public.advance_service_job(uuid,text,text)', 'execute'), 'public cannot execute advance_service_job');
@@ -407,7 +407,8 @@ select throws_ok($$update public.partner_service_notifications set title = 'chan
 select throws_ok($$update public.service_jobs set status = 'delivered_to_customer' where id = '90000000-0000-0000-0000-000000000001'$$, '42501', null, 'client cannot write service job status directly');
 select throws_ok($$insert into public.service_job_status_history(service_job_id, status, actor_id) values ('90000000-0000-0000-0000-000000000001', 'repair_started', auth.uid())$$, '42501', null, 'client cannot append status history directly');
 select throws_ok($$update public.service_delivery_records set customer_confirmed = true where service_job_id = '90000000-0000-0000-0000-000000000001'$$, '42501', null, 'client cannot confirm delivery by updating the table');
-select throws_ok($$select public.advance_service_job('90000000-0000-0000-0000-000000000001', 'repair_started', 'no')$$, 'P0001', 'Business membership required', 'customer cannot advance a business-owned job');
+-- User A owns business A, so the outsider case uses the job of business C.
+select throws_ok($$select public.advance_service_job('90000000-0000-0000-0000-000000000002', 'arrived_at_service', 'no')$$, 'P0001', 'Business membership required', 'a non-member cannot advance a business-owned job');
 select throws_ok($$select public.confirm_service_delivery('90000000-0000-0000-0000-000000000001')$$, 'P0001', 'Delivery cannot be confirmed by this user', 'customer cannot confirm delivery before the job is ready');
 
 -- Stage 1.9: multi-role profile context, partner onboarding, and private avatars.
@@ -420,15 +421,214 @@ select ok(not has_column_privilege('authenticated', 'public.profiles', 'active_b
 select ok(not has_table_privilege('authenticated', 'public.user_roles', 'insert'), 'authenticated cannot insert user_roles directly');
 select ok(not (select public from storage.buckets where id = 'sanai360-avatars'), 'avatars bucket is private');
 select is((select file_size_limit::bigint from storage.buckets where id = 'sanai360-avatars'), 5242880::bigint, 'avatars bucket has a 5 MiB limit');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.switch_active_role(text,uuid)'::regprocedure), 'switch_active_role is SECURITY DEFINER with fixed search_path');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.get_my_role_contexts()'::regprocedure), 'get_my_role_contexts is SECURITY DEFINER with fixed search_path');
-select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg = 'search_path=') from pg_proc p where p.oid = 'public.request_partner_role_onboarding(text,uuid,text)'::regprocedure), 'request_partner_role_onboarding is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.switch_active_role(text,uuid)'::regprocedure), 'switch_active_role is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.get_my_role_contexts()'::regprocedure), 'get_my_role_contexts is SECURITY DEFINER with fixed search_path');
+select ok((select p.prosecdef and exists (select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg where cfg in ('search_path=', 'search_path=""')) from pg_proc p where p.oid = 'public.request_partner_role_onboarding(text,uuid,text)'::regprocedure), 'request_partner_role_onboarding is SECURITY DEFINER with fixed search_path');
 select ok(not has_function_privilege('anon', 'public.switch_active_role(text,uuid)', 'execute'), 'anon cannot execute switch_active_role');
 select ok(has_function_privilege('authenticated', 'public.switch_active_role(text,uuid)', 'execute'), 'authenticated can execute switch_active_role');
 select throws_ok($$update public.profiles set active_role = 'mechanic' where id = auth.uid()$$, '42501', null, 'client cannot update profiles.active_role directly');
 select throws_ok($$select public.switch_active_role('mechanic', null)$$, 'P0001', 'Role is not assigned to this user', 'customer cannot switch to an unassigned mechanic role');
 select throws_ok($$select public.switch_active_role('business', '20000000-0000-0000-0000-000000000002')$$, 'P0001', 'Active business membership required', 'customer cannot switch into another business');
 select is((public.switch_active_role('business', '20000000-0000-0000-0000-000000000001') ->> 'active_role'), 'business', 'business owner can switch active_role to business');
+
+-- Production data flows (202612280002): reviews, quotes, matching, documents,
+-- valet handover, towing, car wash, messaging and event notifications.
+reset role;
+select has_table('public', 'mechanic_reviews', 'mechanic reviews table exists');
+select ok((select relrowsecurity from pg_class where oid = 'public.mechanic_reviews'::regclass), 'mechanic_reviews RLS is enabled');
+select ok(not has_table_privilege('authenticated', 'public.mechanic_reviews', 'insert'), 'clients cannot insert reviews directly');
+select is((select count(*)::integer from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname in (
+    'discover_mechanics','list_mechanic_reviews','submit_mechanic_review','get_request_quotes','update_my_mechanic_profile',
+    'update_business_listing','submit_service_request_to_businesses','reject_service_quote','list_business_service_requests',
+    'list_valet_tasks','claim_valet_request','lock_my_valet_assignment','confirm_pickup','advance_valet_request','confirm_return',
+    'acknowledge_vehicle_handover','my_towing_provider_id','list_towing_tasks','submit_towing_offer','get_towing_offers',
+    'accept_towing_offer','advance_towing_request','create_car_wash_reservation','list_my_conversations','mark_conversation_read',
+    'notify_user','notify_on_event','close_request_on_delivery')
+    and p.prosecdef and exists (select 1 from unnest(p.proconfig) c where c in ('search_path=', 'search_path=""'))),
+  28, 'every new privileged function is SECURITY DEFINER with an empty search_path');
+select is((select count(*)::integer from unnest(array[
+    'public.submit_mechanic_review(uuid,integer,text)','public.get_request_quotes(uuid)','public.reject_service_quote(uuid)',
+    'public.submit_service_request_to_businesses(uuid,uuid[])','public.list_business_service_requests(uuid)','public.list_valet_tasks()',
+    'public.claim_valet_request(uuid)','public.confirm_pickup(uuid,integer,boolean,text,text)','public.confirm_return(uuid,integer,text,text)',
+    'public.acknowledge_vehicle_handover(uuid)','public.list_towing_tasks()','public.submit_towing_offer(uuid,numeric,integer)',
+    'public.accept_towing_offer(uuid)','public.create_car_wash_reservation(uuid,uuid,timestamptz)','public.list_my_conversations()']) f
+  where has_function_privilege('anon', f, 'execute')), 0, 'anon cannot execute any of the new account RPCs');
+select is((select count(*)::integer from unnest(array[
+    'public.notify_user(uuid,text,text,text,jsonb)','public.notify_on_event()','public.lock_my_valet_assignment(uuid)',
+    'public.my_towing_provider_id()','public.close_request_on_delivery()']) f
+  where has_function_privilege('authenticated', f, 'execute')), 0, 'clients cannot execute internal helpers');
+select is((select count(*)::integer from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'
+  and tablename in ('maintenance_records','mechanic_favorites','service_requests','service_quotes','service_job_approvals',
+    'inspection_valet_requests','towing_requests','towing_offers','vehicle_handover_records','notifications','messages')), 11,
+  'every table streamed by the client is in the realtime publication');
+select ok((select count(*) >= 10 from public.service_categories where is_active), 'reference service categories are available');
+select ok(public.is_valid_working_hours('{"mon":{"open":"09:00","close":"18:00"}}'), 'valid working hours are accepted');
+select ok(not public.is_valid_working_hours('{"mon":{"open":"18:00","close":"09:00"}}'), 'reversed working hours are rejected');
+select ok(public.is_open_at('{}', now()) is null, 'unknown working hours do not produce an open/closed claim');
+select ok(public.is_open_at('{"mon":{"open":"09:00","close":"18:00"}}', '2026-12-28 07:00:00+00'), 'opening hours are evaluated in Istanbul time');
+select ok(not public.is_open_at('{"mon":{"open":"09:00","close":"18:00"}}', '2026-12-28 15:00:00+00'), 'closing time is exclusive');
+select ok(not public.is_open_at('{"mon":{"open":"09:00","close":"18:00"}}', '2026-12-29 07:00:00+00'), 'a missing day is closed');
+
+insert into auth.users(id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
+values
+  ('10000000-0000-0000-0000-000000000005', 'authenticated', 'authenticated', 'target-valet@example.test', '', now(), '{}', '{"first_name":"Valet","last_name":"Driver"}'),
+  ('10000000-0000-0000-0000-000000000006', 'authenticated', 'authenticated', 'target-valet2@example.test', '', now(), '{}', '{"first_name":"Other"}'),
+  ('10000000-0000-0000-0000-000000000007', 'authenticated', 'authenticated', 'target-tow@example.test', '', now(), '{}', '{"first_name":"Tow"}');
+insert into public.user_roles(user_id, role) values
+  ('10000000-0000-0000-0000-000000000005', 'valet'),
+  ('10000000-0000-0000-0000-000000000006', 'valet'),
+  ('10000000-0000-0000-0000-000000000007', 'tow_truck');
+insert into public.business_members(business_id, user_id, role, status)
+  values ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000007', 'staff', 'active');
+insert into public.towing_providers(id, business_name, phone, business_id)
+  values ('c0000000-0000-0000-0000-000000000001', 'Test Towing', '5550000009', '20000000-0000-0000-0000-000000000003');
+insert into public.car_wash_businesses(id, business_name) values ('c1000000-0000-0000-0000-000000000001', 'Test Wash');
+insert into public.car_wash_services(id, business_id, name, price, duration_minutes)
+  values ('c2000000-0000-0000-0000-000000000001', 'c1000000-0000-0000-0000-000000000001', 'Wash', 300, 60);
+insert into public.service_requests(id, customer_id, vehicle_id, category_id, description, status)
+  values ('80000000-0000-0000-0000-000000000005', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'A new draft', 'draft');
+insert into public.service_request_photos(request_id, storage_path, content_type, size_bytes, uploaded_by)
+  values ('80000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000001/80000000-0000-0000-0000-000000000004/a.jpg', 'image/jpeg', 10, '10000000-0000-0000-0000-000000000001');
+insert into public.service_jobs(id, customer_id, vehicle_id, business_id, vehicle_label, business_name, status, mechanic_profile_id)
+  values ('90000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'Test A', 'Test Business A', 'delivered_to_customer', '70000000-0000-0000-0000-000000000002');
+
+-- Matching and quote rejection.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select throws_ok($$select public.submit_service_request_to_businesses('80000000-0000-0000-0000-000000000005', array['20000000-0000-0000-0000-000000000001']::uuid[])$$, '42501', null, 'B cannot share A draft request');
+select is((select count(*)::integer from public.service_request_photos where request_id = '80000000-0000-0000-0000-000000000004'), 0, 'a matched business cannot read photos of an unmatched request');
+select throws_ok($$select public.reject_service_quote('81000000-0000-0000-0000-000000000002')$$, '42501', null, 'the quoting mechanic cannot reject the quote for the customer');
+select throws_ok($$select * from public.get_request_quotes('80000000-0000-0000-0000-000000000001')$$, '42501', null, 'only the customer can use the quote read model');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select throws_ok($$select public.submit_service_request_to_businesses('80000000-0000-0000-0000-000000000005', array[]::uuid[])$$, 'P0001', 'Select between 1 and 10 businesses', 'at least one business must be selected');
+select throws_ok($$select public.submit_service_request_to_businesses('80000000-0000-0000-0000-000000000005', array['20000000-0000-0000-0000-000000000003']::uuid[])$$, 'P0001', 'Business is not eligible for matching', 'a business without an active mechanic cannot be selected');
+select is(public.submit_service_request_to_businesses('80000000-0000-0000-0000-000000000005', array['20000000-0000-0000-0000-000000000001']::uuid[]), 1, 'the customer can share their own draft with a selected business');
+select is((select status from public.service_requests where id = '80000000-0000-0000-0000-000000000005'), 'submitted', 'sharing the draft submits it');
+select throws_ok($$select public.submit_service_request_to_businesses('80000000-0000-0000-0000-000000000005', array['20000000-0000-0000-0000-000000000001']::uuid[])$$, 'P0001', 'Request cannot be submitted', 'a submitted request cannot be submitted twice');
+select is((select mechanic_name || '|' || business_name from public.get_request_quotes('80000000-0000-0000-0000-000000000001')), 'Mechanic B|Test Business A', 'quote cards receive mechanic and business names');
+select public.reject_service_quote('81000000-0000-0000-0000-000000000002');
+select is((select status from public.service_quotes where id = '81000000-0000-0000-0000-000000000002'), 'rejected', 'the customer can reject an offered quote');
+select is((select status from public.service_requests where id = '80000000-0000-0000-0000-000000000001'), 'submitted', 'a request without live offers waits for quotes again');
+select throws_ok($$select public.reject_service_quote('81000000-0000-0000-0000-000000000002')$$, 'P0001', 'Quote is not available', 'a rejected quote cannot be rejected again');
+select throws_ok($$select public.accept_service_quote('81000000-0000-0000-0000-000000000002')$$, 'P0001', 'Quote is not available', 'a rejected quote cannot be accepted');
+select ok(exists (select 1 from public.notifications where user_id = auth.uid() and notification_type = 'quote'), 'the customer is notified about a real quote');
+select throws_ok($$select * from public.list_business_service_requests('20000000-0000-0000-0000-000000000002')$$, '42501', null, 'a non-member cannot list requests of a business');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select ok(exists (select 1 from public.list_business_service_requests('20000000-0000-0000-0000-000000000001') where id = '80000000-0000-0000-0000-000000000005'), 'the matched mechanic sees the shared request');
+select ok(exists (select 1 from public.notifications where user_id = auth.uid() and notification_type = 'request'), 'business members are notified about a shared request');
+
+-- Reviews and discovery.
+select throws_ok($$select public.submit_mechanic_review('90000000-0000-0000-0000-000000000003', 5, 'x')$$, '42501', null, 'only the customer of the job can review it');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select throws_ok($$select public.submit_mechanic_review('90000000-0000-0000-0000-000000000001', 5, 'x')$$, 'P0001', 'Only delivered service jobs can be reviewed', 'an unfinished job cannot be reviewed');
+select throws_ok($$select public.submit_mechanic_review('90000000-0000-0000-0000-000000000003', 6, 'x')$$, 'P0001', 'Rating must be between 1 and 5', 'rating range is enforced');
+select ok(public.submit_mechanic_review('90000000-0000-0000-0000-000000000003', 5, 'first') is not null, 'the customer can review a delivered job');
+select public.submit_mechanic_review('90000000-0000-0000-0000-000000000003', 4, 'edited');
+select is((select count(*)::integer from public.mechanic_reviews), 1, 'reviewing the same job again edits the review');
+set local role anon;
+select is((select rating::text || '|' || review_count || '|' || business_name || '|' || address from public.discover_mechanics('70000000-0000-0000-0000-000000000002')), '4.0|1|Test Business A|Test Address A', 'discovery exposes real rating, review count and address');
+select is((select reviewer_name from public.list_mechanic_reviews('70000000-0000-0000-0000-000000000002')), 'A Updated U.', 'public reviews show only a shortened reviewer name');
+set local role authenticated;
+select throws_ok($$select public.update_business_listing('20000000-0000-0000-0000-000000000002', 'x', '{}')$$, '42501', null, 'a non-member cannot edit a business listing');
+select throws_ok($$select public.update_my_mechanic_profile('A', null, null, 1)$$, '42501', null, 'a user without a mechanic profile cannot edit one');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select public.update_my_mechanic_profile('Mechanic B', 'bio', array['Fren', ' '], 750);
+select is((select starting_price::text || '|' || specializations::text from public.discover_mechanics('70000000-0000-0000-0000-000000000002')), '750.00|{Fren}', 'a mechanic can publish a starting price');
+
+-- Vehicle documents.
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select throws_ok($$insert into public.vehicle_documents(vehicle_id, document_type, storage_path, file_name, content_type, size_bytes, uploaded_by) values ('30000000-0000-0000-0000-000000000001', 'photo', '10000000-0000-0000-0000-000000000002/30000000-0000-0000-0000-000000000002/x.jpg', 'x.jpg', 'image/jpeg', 10, auth.uid())$$, '42501', null, 'document metadata cannot point at another user folder');
+select throws_ok($$insert into public.vehicle_documents(vehicle_id, document_type, storage_path, file_name, content_type, size_bytes, uploaded_by, maintenance_record_id) values ('30000000-0000-0000-0000-000000000001', 'invoice', '10000000-0000-0000-0000-000000000001/30000000-0000-0000-0000-000000000001/y.jpg', 'y.jpg', 'image/jpeg', 10, auth.uid(), '40000000-0000-0000-0000-000000000002')$$, '42501', null, 'a document cannot be linked to another vehicle maintenance record');
+insert into public.vehicle_documents(vehicle_id, document_type, storage_path, file_name, content_type, size_bytes, uploaded_by, maintenance_record_id) values ('30000000-0000-0000-0000-000000000001', 'photo', '10000000-0000-0000-0000-000000000001/30000000-0000-0000-0000-000000000001/z.jpg', 'z.jpg', 'image/jpeg', 10, auth.uid(), '40000000-0000-0000-0000-000000000001');
+select is((select count(*)::integer from public.vehicle_documents where document_type = 'photo'), 1, 'the owner can register a vehicle photo');
+
+-- Valet flow.
+select throws_ok($$insert into public.inspection_valet_requests(user_id, pickup_address, inspection_center, status) values (auth.uid(), 'a', 'b', 'delivered')$$, '42501', null, 'a customer cannot create an already delivered valet request');
+select throws_ok($$insert into public.inspection_valet_requests(user_id, pickup_address, inspection_center, valet_fee) values (auth.uid(), 'a', 'b', 1)$$, '42501', null, 'a customer cannot set the valet fee');
+insert into public.inspection_valet_requests(id, user_id, vehicle_id, pickup_address, inspection_center, contact_phone, scheduled_at)
+  values ('d0000000-0000-0000-0000-000000000001', auth.uid(), '30000000-0000-0000-0000-000000000001', 'Pickup', 'Center', '5551112233', now() + interval '1 day');
+select throws_ok($$select * from public.list_valet_tasks()$$, '42501', null, 'a customer cannot list valet tasks');
+select throws_ok($$select public.claim_valet_request('d0000000-0000-0000-0000-000000000001')$$, '42501', null, 'a customer cannot claim a valet request');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000005', true);
+select ok((select contact_phone is null and plate is null and not is_mine from public.list_valet_tasks() where id = 'd0000000-0000-0000-0000-000000000001'), 'open valet tasks hide contact details');
+select throws_ok($$select public.confirm_pickup('d0000000-0000-0000-0000-000000000001', 1000, true)$$, '42501', null, 'pickup needs an assignment');
+select ok(public.claim_valet_request('d0000000-0000-0000-0000-000000000001') is not null, 'a valet can claim an open request');
+select is((select contact_phone from public.list_valet_tasks() where id = 'd0000000-0000-0000-0000-000000000001'), '5551112233', 'the assigned valet sees the contact phone');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000006', true);
+select throws_ok($$select public.claim_valet_request('d0000000-0000-0000-0000-000000000001')$$, 'P0001', 'Valet request is not available', 'a second valet cannot claim the same request');
+select throws_ok($$select public.confirm_pickup('d0000000-0000-0000-0000-000000000001', 1000, true)$$, '42501', null, 'another valet cannot confirm the pickup');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000005', true);
+select throws_ok($$select public.confirm_pickup('d0000000-0000-0000-0000-000000000001', 1000, false)$$, 'P0001', 'Key handover is required', 'pickup requires the key');
+select throws_ok($$select public.confirm_return('d0000000-0000-0000-0000-000000000001', 1000)$$, 'P0001', 'Invalid valet status transition', 'return cannot precede pickup');
+select ok(public.confirm_pickup('d0000000-0000-0000-0000-000000000001', 1100, true, '1/2', 'scratch') is not null, 'the assigned valet can confirm pickup');
+select throws_ok($$select public.confirm_pickup('d0000000-0000-0000-0000-000000000001', 1100, true)$$, 'P0001', 'Invalid valet status transition', 'pickup cannot be confirmed twice');
+select throws_ok($$select public.advance_valet_request('d0000000-0000-0000-0000-000000000001', 'delivered')$$, 'P0001', 'Invalid valet status transition', 'delivery is only possible through confirm_return');
+select public.advance_valet_request('d0000000-0000-0000-0000-000000000001', 'returning');
+select throws_ok($$select public.confirm_return('d0000000-0000-0000-0000-000000000001', 1099)$$, 'P0001', 'Mileage is invalid', 'return mileage cannot be below pickup mileage');
+select ok(public.confirm_return('d0000000-0000-0000-0000-000000000001', 1120) is not null, 'the assigned valet can confirm the return');
+select is((select count(*)::integer from public.vehicle_handover_records where user_id = '10000000-0000-0000-0000-000000000001'), 2, 'both handovers are recorded and readable by the driver');
+select throws_ok($$select public.acknowledge_vehicle_handover((select id from public.vehicle_handover_records where handover_type = 'return'))$$, 'P0001', 'Handover record is not pending for this customer', 'the driver cannot countersign for the customer');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select is((select status from public.inspection_valet_requests where id = 'd0000000-0000-0000-0000-000000000001'), 'delivered', 'the customer sees the delivered status');
+select public.acknowledge_vehicle_handover((select id from public.vehicle_handover_records where handover_type = 'return'));
+select ok((select customer_confirmed and confirmed_at is not null from public.vehicle_handover_records where handover_type = 'return'), 'the customer can countersign the handover');
+
+-- Towing flow.
+select throws_ok($$insert into public.towing_requests(user_id, current_address, target_address, status) values (auth.uid(), 'a', 'b', 'completed')$$, '42501', null, 'a customer cannot create a completed towing request');
+insert into public.towing_requests(id, user_id, current_address, target_address) values ('e0000000-0000-0000-0000-000000000001', auth.uid(), 'From', 'To');
+select throws_ok($$select * from public.list_towing_tasks()$$, '42501', null, 'a customer cannot list towing tasks');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000007', true);
+select is((select customer_phone from public.list_towing_tasks() where id = 'e0000000-0000-0000-0000-000000000001'), null, 'the customer phone is hidden before acceptance');
+select throws_ok($$select public.advance_towing_request('e0000000-0000-0000-0000-000000000001', 'on_the_way')$$, '42501', null, 'progress needs an accepted offer');
+select ok(public.submit_towing_offer('e0000000-0000-0000-0000-000000000001', 900, 30) is not null, 'a towing operator can submit an offer');
+select throws_ok($$select public.submit_towing_offer('e0000000-0000-0000-0000-000000000001', 800, 30)$$, 'P0001', 'An offer is already pending', 'one pending offer per provider');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select throws_ok($$select * from public.get_towing_offers('e0000000-0000-0000-0000-000000000001')$$, '42501', null, 'another user cannot read towing offers');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select ok((select provider_phone is null from public.get_towing_offers('e0000000-0000-0000-0000-000000000001')), 'provider phone is hidden before acceptance');
+select public.accept_towing_offer((select id from public.get_towing_offers('e0000000-0000-0000-0000-000000000001')));
+select is((select provider_phone from public.get_towing_offers('e0000000-0000-0000-0000-000000000001')), '5550000009', 'provider phone is visible after acceptance');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000007', true);
+select throws_ok($$select public.advance_towing_request('e0000000-0000-0000-0000-000000000001', 'completed')$$, 'P0001', 'Invalid towing status transition', 'towing steps cannot be skipped');
+select public.advance_towing_request('e0000000-0000-0000-0000-000000000001', 'on_the_way');
+select is((select status from public.list_towing_tasks() where id = 'e0000000-0000-0000-0000-000000000001'), 'on_the_way', 'the accepted provider can advance the request');
+
+-- Car wash, messaging and notification preferences.
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select throws_ok($$insert into public.car_wash_reservations(user_id, business_id, service_id, scheduled_slot, total_price) values (auth.uid(), 'c1000000-0000-0000-0000-000000000001', 'c2000000-0000-0000-0000-000000000001', tstzrange(now(), now() + interval '1 hour'), 1)$$, '42501', null, 'the client cannot choose its own car-wash price');
+select throws_ok($$select public.create_car_wash_reservation('c2000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002', now() + interval '1 day')$$, '42501', null, 'a reservation needs an owned vehicle');
+select ok(public.create_car_wash_reservation('c2000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', now() + interval '1 day') is not null, 'the customer can reserve a car wash');
+select is((select total_price from public.car_wash_reservations), 300::numeric, 'the reservation price comes from the service row');
+select throws_ok($$select public.create_car_wash_reservation('c2000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', now() + interval '1 day')$$, 'P0001', 'Reservation slot is not available', 'overlapping reservations are rejected');
+insert into public.messages(conversation_id, sender_id, body) values ('a0000000-0000-0000-0000-000000000001', auth.uid(), 'new message');
+insert into public.messages(conversation_id, sender_id, body) values ('a0000000-0000-0000-0000-000000000001', auth.uid(), 'second message');
+select throws_ok($$select public.mark_conversation_read('a0000000-0000-0000-0000-000000000002')$$, '42501', null, 'a non-member cannot mark a conversation read');
+select is((select count(*)::integer from public.list_my_conversations()), 1, 'A lists only its own conversation');
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select ok((select unread_count >= 2 from public.list_my_conversations() where id = 'a0000000-0000-0000-0000-000000000001'), 'the peer sees unread messages');
+select is((select count(*)::integer from public.notifications where notification_type = 'message'), 1, 'unread messages produce one notification per conversation');
+reset role;
+select public.notify_user('10000000-0000-0000-0000-000000000003', 'quote', 't', 'b', '{}');
+update public.profiles set notification_preferences = '{"quote_offers": false}' where id = '10000000-0000-0000-0000-000000000003';
+select public.notify_user('10000000-0000-0000-0000-000000000003', 'quote', 't', 'b', '{}');
+select is((select count(*)::integer from public.notifications where user_id = '10000000-0000-0000-0000-000000000003' and notification_type = 'quote'), 1, 'disabled notification preferences are honored');
+
+select set_config('app.skip_notifications', 'on', true);
+select public.notify_user('10000000-0000-0000-0000-000000000003', 'message', 't', 'import', '{}');
+select set_config('app.skip_notifications', '', true);
+select is((select count(*)::integer from public.notifications where body = 'import'), 0, 'a legacy import can run without notifying users');
+select ok(not has_column_privilege('authenticated', 'public.profiles', 'notification_preferences', 'update'), 'authenticated cannot update notification_preferences directly');
+select ok(not has_function_privilege('anon', 'public.update_my_notification_preferences(jsonb)', 'execute'), 'anon cannot call update_my_notification_preferences');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
+select throws_ok($$update public.profiles set notification_preferences = '{}' where id = auth.uid()$$, '42501', null, 'a direct preference update is rejected');
+select is(public.update_my_notification_preferences('{"marketing": true}') ->> 'marketing', 'true', 'a user can change an own preference');
+select is((select notification_preferences ->> 'quote_offers' from public.profiles where id = auth.uid()), 'false', 'preferences that were not sent stay unchanged');
+select throws_ok($$select public.update_my_notification_preferences('{"active_role": true}')$$, '22023', null, 'unknown preference keys are rejected');
+select throws_ok($$select public.update_my_notification_preferences('{"marketing": "yes"}')$$, '22023', null, 'non-boolean preferences are rejected');
+reset role;
+select is((select count(*)::integer from public.profiles where notification_preferences ->> 'marketing' = 'true'), 1, 'no other profile was changed');
 
 select * from finish();
 rollback;

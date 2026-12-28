@@ -1,9 +1,15 @@
-// ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
-
 import 'package:flutter/material.dart';
-import 'package:king_auto/features/valet/presentation/demo_valet_flow.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
+import 'package:king_auto/core/supabase/supabase_config.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/utils/formatters.dart';
+import 'package:king_auto/features/king_ai/presentation/king_ai_fab.dart';
+import 'package:king_auto/features/mechanics/data/mechanic_model.dart';
+import 'package:king_auto/features/mechanics/data/mechanic_repository.dart';
+import 'package:king_auto/features/mechanics/presentation/mechanic_card.dart';
+import 'package:king_auto/features/notifications/data/notification_repository.dart';
+import 'package:king_auto/features/profile/data/profile_repository.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 
@@ -17,7 +23,12 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _entranceController;
-  int _selectedTab = 0;
+
+  /// Each part loads on its own, so one failure does not hide the others.
+  Future<String?>? _firstName;
+  Future<List<VehicleModel>>? _vehicles;
+  Future<List<MechanicModel>>? _mechanics;
+  Stream<int>? _unread;
 
   @override
   void initState() {
@@ -26,6 +37,37 @@ class _HomeScreenState extends State<HomeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 680),
     )..forward();
+    _load();
+  }
+
+  void _load() {
+    final user = SupabaseConfig.client?.auth.currentUser;
+    if (user == null) return;
+    _firstName = ProfileRepository()
+        .fetchProfile()
+        .then((profile) => profile.firstName?.trim());
+    _vehicles = VehicleRepository().fetchVehicles();
+    _mechanics = MechanicRepository().fetchMechanics().then((items) =>
+        MechanicRepository().filterAndSort(items)
+            .take(3)
+            .toList());
+    _unread ??= NotificationRepository()
+        .watch()
+        .map((items) => items.where((item) => item.isUnread).length);
+  }
+
+  Future<void> _open(String route) async {
+    await context.push(route);
+    if (mounted) setState(_load);
+  }
+
+  Future<void> _refresh() async {
+    setState(_load);
+    // Each section shows its own failure.
+    await Future.wait([
+      for (final future in [_firstName, _vehicles, _mechanics])
+        if (future != null) future.then((_) {}, onError: (_) {}),
+    ]);
   }
 
   @override
@@ -56,11 +98,13 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
+      floatingActionButton: const KingAiFab(),
+      bottomNavigationBar: _BottomNavigation(onSelected: _onBottomNavigation),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
               child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
                     child: _entrance(
@@ -70,56 +114,45 @@ class _HomeScreenState extends State<HomeScreen>
                         child: Row(
                           children: [
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Merhaba, Ahmet',
-                                    style: TextStyle(
+                              child: FutureBuilder<String?>(
+                                future: _firstName,
+                                builder: (context, snapshot) {
+                                  final name = snapshot.data ?? '';
+                                  return Text(
+                                    name.isEmpty ? 'Merhaba' : 'Merhaba, $name',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
                                       color: AppColors.textPrimary,
                                       fontSize: 20,
                                       height: 1.1,
                                       fontWeight: FontWeight.w800,
                                     ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.location_on_outlined,
-                                        size: 16,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                      SizedBox(width: 5),
-                                      Text(
-                                        'Maslak, Istanbul',
-                                        style: TextStyle(
-                                          color: AppColors.textSecondary,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                      SizedBox(width: 3),
-                                      Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 17,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                  );
+                                },
                               ),
                             ),
                             IconButton(
                               tooltip: 'Bildirimler',
-                              onPressed: () => context.push('/screen/39'),
+                              onPressed: () => _open('/screen/39'),
                               style: IconButton.styleFrom(
                                 backgroundColor: AppColors.white,
                                 foregroundColor: AppColors.navy,
                                 minimumSize: const Size(44, 44),
                               ),
-                              icon: const Icon(
-                                Icons.notifications_none_rounded,
-                                size: 22,
+                              icon: StreamBuilder<int>(
+                                stream: _unread,
+                                builder: (context, snapshot) {
+                                  final unread = snapshot.data ?? 0;
+                                  return Badge(
+                                    isLabelVisible: unread > 0,
+                                    label: Text(unread > 99 ? '99+' : '$unread'),
+                                    child: const Icon(
+                                      Icons.notifications_none_rounded,
+                                      size: 22,
+                                    ),
+                                  );
+                                },
                               ),
                             ),
                           ],
@@ -133,8 +166,9 @@ class _HomeScreenState extends State<HomeScreen>
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
                         child: _VehicleCard(
-                          onTap: () => context.push('/screen/40'),
-                          onAddTap: () => context.push('/screen/06'),
+                          vehicles: _vehicles,
+                          onTap: () => _open('/screen/40'),
+                          onAddTap: () => _open('/screen/06'),
                         ),
                       ),
                     ),
@@ -151,10 +185,6 @@ class _HomeScreenState extends State<HomeScreen>
                             hintText: 'Hangi hizmete ihtiyacınız var?',
                             prefixIcon: Icon(
                               Icons.search_rounded,
-                              color: AppColors.textSecondary,
-                            ),
-                            suffixIcon: Icon(
-                              Icons.tune_rounded,
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -220,14 +250,19 @@ class _HomeScreenState extends State<HomeScreen>
                             onTap: () => context.push('/screen/07?mode=electrical'),
                           ),
                           _ServiceTile(
+                            icon: Icons.local_taxi_outlined,
+                            label: 'Vale',
+                            onTap: () => context.push('/screen/11'),
+                          ),
+                          _ServiceTile(
                             icon: Icons.local_car_wash_outlined,
                             label: 'Oto Yıkama',
-                            onTap: () => context.push('/screen/07?mode=wash'),
+                            onTap: () => context.push('/screen/15'),
                           ),
                           _ServiceTile(
                             icon: Icons.local_shipping_outlined,
                             label: 'Çekici',
-                            onTap: () => context.push('/screen/07?mode=towing'),
+                            onTap: () => context.push('/screen/14'),
                           ),
                           _ServiceTile(
                             icon: Icons.fact_check_outlined,
@@ -252,15 +287,6 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                   SliverToBoxAdapter(
                     child: _entrance(
-                      4,
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                        child: _KingAiShortcut(onTap: () => context.push('/king-ai')),
-                      ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: _entrance(
                       5,
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
@@ -268,7 +294,7 @@ class _HomeScreenState extends State<HomeScreen>
                           children: [
                             const Expanded(
                               child: Text(
-                                'Size yakın güvenilir ustalar',
+                                'Öne çıkan ustalar',
                                 style: TextStyle(
                                   color: AppColors.textPrimary,
                                   fontSize: 18,
@@ -295,41 +321,24 @@ class _HomeScreenState extends State<HomeScreen>
                     child: _entrance(
                       6,
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-                        child: Column(
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () => context.push('/screen/07'),
-                              icon: const Icon(Icons.search_rounded),
-                              label: const Text('Gerçek servisleri keşfet'),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(54),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            _ValetCard(
-                              onTap: () => openDemoValet(context),
-                            ),
-                          ],
+                        padding: const EdgeInsets.fromLTRB(
+                            20, 10, 20, KingAiFab.listBottomPadding),
+                        child: _TopMechanics(
+                          mechanics: _mechanics,
+                          onTap: (mechanic) =>
+                              _open('/screen/34?id=${mechanic.id}'),
                         ),
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
-            _BottomNavigation(
-              selectedIndex: _selectedTab,
-              onSelected: _onBottomNavigation,
-            ),
-          ],
         ),
       ),
     );
   }
 
   void _onBottomNavigation(int index) {
-    setState(() => _selectedTab = index);
     switch (index) {
       case 0:
         break;
@@ -349,44 +358,95 @@ class _HomeScreenState extends State<HomeScreen>
   }
 }
 
-class _VehicleCard extends StatelessWidget {
-  const _VehicleCard({required this.onTap, required this.onAddTap});
+class _TopMechanics extends StatelessWidget {
+  const _TopMechanics({required this.mechanics, required this.onTap});
 
+  /// Null while signed out.
+  final Future<List<MechanicModel>>? mechanics;
+  final ValueChanged<MechanicModel> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(color: AppColors.textSecondary, fontSize: 13);
+    if (mechanics == null) {
+      return const Text('Ustaları görmek için giriş yapın.', style: style);
+    }
+    return FutureBuilder<List<MechanicModel>>(
+      future: mechanics,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(friendlyError(snapshot.error!), style: style);
+        }
+        final items = snapshot.data;
+        if (items == null) return const LinearProgressIndicator();
+        if (items.isEmpty) {
+          return const Text('Henüz listelenen usta yok.', style: style);
+        }
+        return Column(
+          children: [
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: MechanicCard(mechanic: item, onTap: () => onTap(item)),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _VehicleCard extends StatelessWidget {
+  const _VehicleCard(
+      {required this.vehicles, required this.onTap, required this.onAddTap});
+
+  /// Null while signed out.
+  final Future<List<VehicleModel>>? vehicles;
   final VoidCallback onTap;
   final VoidCallback onAddTap;
 
   @override
   Widget build(BuildContext context) {
-    final repository = VehicleRepository();
-    if (!repository.isConfigured || repository.currentUid == null) {
+    if (vehicles == null) {
       return _VehicleCardContent(
         onTap: onTap,
         onAddTap: onAddTap,
+        title: 'Garajınız',
+        subtitle: 'Araçlarınızı görmek için giriş yapın',
       );
     }
     return FutureBuilder<List<VehicleModel>>(
-      future: repository.fetchVehicles(),
+      future: vehicles,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
+        final items = snapshot.data;
+        if (items == null) {
           return _VehicleCardContent(
             onTap: onTap,
             onAddTap: onAddTap,
-            loadFailed: true,
+            title: snapshot.hasError
+                ? 'Araç bilgisi yüklenemedi'
+                : 'Araçlar yükleniyor…',
+            subtitle:
+                snapshot.hasError ? friendlyError(snapshot.error!) : '',
           );
         }
-        VehicleModel? defaultVehicle;
-        final vehicles = snapshot.data ?? const <VehicleModel>[];
-        for (final vehicle in vehicles) {
-          if (vehicle.isDefault) {
-            defaultVehicle = vehicle;
-            break;
-          }
+        if (items.isEmpty) {
+          return _VehicleCardContent(
+            onTap: onTap,
+            onAddTap: onAddTap,
+            title: 'Henüz araç eklenmedi',
+            subtitle: 'Araç ekleyerek garajınızı oluşturun',
+          );
         }
-        defaultVehicle ??= vehicles.isEmpty ? null : vehicles.first;
+        // The list is ordered with the default vehicle first.
+        final vehicle = items.first;
         return _VehicleCardContent(
           onTap: onTap,
           onAddTap: onAddTap,
-          vehicle: defaultVehicle,
+          title: vehicle.title,
+          subtitle: '${vehicle.plateLabel}  •  ${vehicle.mileage} km',
+          vehicle: vehicle,
+          count: items.length,
         );
       },
     );
@@ -397,14 +457,18 @@ class _VehicleCardContent extends StatelessWidget {
   const _VehicleCardContent({
     required this.onTap,
     required this.onAddTap,
+    required this.title,
+    required this.subtitle,
     this.vehicle,
-    this.loadFailed = false,
+    this.count,
   });
 
   final VoidCallback onTap;
   final VoidCallback onAddTap;
+  final String title;
+  final String subtitle;
   final VehicleModel? vehicle;
-  final bool loadFailed;
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -413,11 +477,9 @@ class _VehicleCardContent extends StatelessWidget {
     final nextMaintenanceMileage = selected?.nextMaintenanceMileage;
     final maintenanceDetails = <String>[
       if (nextMaintenanceDate != null)
-        '${nextMaintenanceDate.day}.${nextMaintenanceDate.month}.${nextMaintenanceDate.year}',
+        formatDate(nextMaintenanceDate),
       if (nextMaintenanceMileage != null) '$nextMaintenanceMileage km',
     ];
-    final vehicleTitle = _vehicleTitle(selected);
-    final vehicleSubtitle = _vehicleSubtitle(selected);
 
     return Container(
       height: 224,
@@ -456,6 +518,7 @@ class _VehicleCardContent extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (count != null)
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -464,8 +527,8 @@ class _VehicleCardContent extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    selected == null ? '0 / 2' : '1 / 2',
-                    style: TextStyle(
+                    '$count araç',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -483,7 +546,9 @@ class _VehicleCardContent extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        vehicleTitle,
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
@@ -492,8 +557,10 @@ class _VehicleCardContent extends StatelessWidget {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        vehicleSubtitle,
-                        style: TextStyle(
+                        subtitle,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 12,
                         ),
@@ -523,24 +590,6 @@ class _VehicleCardContent extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _vehicleTitle(VehicleModel? selected) {
-    if (loadFailed) return 'Araç bilgisi yüklenemedi';
-    if (selected == null) return 'Henüz araç eklenmedi';
-    final title = [selected.brand, selected.model]
-        .map((part) => part.trim())
-        .where((part) => part.isNotEmpty)
-        .join(' ');
-    return title.isEmpty ? 'Araç bilgisi eksik' : title;
-  }
-
-  String _vehicleSubtitle(VehicleModel? selected) {
-    if (loadFailed) return 'Garaj bilgisi şu an okunamadı';
-    if (selected == null) return 'Araç ekleyerek garajınızı oluşturun';
-    final plate = selected.plate.trim();
-    final plateLabel = plate.isEmpty ? 'Plaka yok' : plate;
-    return '$plateLabel  •  ${selected.mileage} km';
   }
 }
 
@@ -589,144 +638,15 @@ class _ServiceTile extends StatelessWidget {
   }
 }
 
-class _KingAiShortcut extends StatelessWidget {
-  const _KingAiShortcut({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.all(15),
-            child: Row(children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(color: const Color(0xFFEAF1FF), borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.auto_awesome_rounded, color: AppColors.blue),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('King AI', style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w800)),
-                SizedBox(height: 4),
-                Text('Aracınız için kişisel asistan', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-              ])),
-              const Icon(Icons.arrow_forward_rounded, color: AppColors.blue, size: 19),
-            ]),
-          ),
-        ),
-      );
-}
-
-class MechanicCardPreview extends StatelessWidget {
-  const MechanicCardPreview({super.key, 
-    required this.name,
-    required this.service,
-    required this.rating,
-    required this.distance,
-    required this.onTap,
-  });
-
-  final String name;
-  final String service;
-  final String rating;
-  final String distance;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 54,
-                height: 54,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF1FF),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.home_repair_service_rounded,
-                  color: AppColors.blue,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '$rating  •  $distance',
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      service,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textSecondary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ValetCard extends StatelessWidget {
-  const _ValetCard({required this.onTap});
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => DemoHomeMobilityCards(onValetTap: onTap);
-}
-
 class _BottomNavigation extends StatelessWidget {
-  const _BottomNavigation({
-    required this.selectedIndex,
-    required this.onSelected,
-  });
+  const _BottomNavigation({required this.onSelected});
 
-  final int selectedIndex;
   final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
     return NavigationBar(
-      selectedIndex: selectedIndex,
+      selectedIndex: 0,
       height: 72,
       elevation: 0,
       backgroundColor: AppColors.white,

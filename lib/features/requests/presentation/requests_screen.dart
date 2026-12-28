@@ -1,73 +1,105 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/utils/formatters.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
+import 'package:king_auto/features/king_ai/presentation/king_ai_fab.dart';
 import '../data/service_request_model.dart';
 import '../data/service_request_repository.dart';
 
-class RequestsScreen extends StatelessWidget {
+class RequestsScreen extends StatefulWidget {
   const RequestsScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-          title: const Text('Taleplerim',
-              style: TextStyle(fontWeight: FontWeight.w800))),
-      body: StreamBuilder<List<ServiceRequestModel>>(
-          stream: ServiceRequestRepository().watchRequests(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                  child: Text('Talepler yüklenemedi: ${snapshot.error}'));
-            }
-            final requests = snapshot.data ?? const <ServiceRequestModel>[];
-            if (requests.isEmpty) {
-              return _Empty(onTap: () => context.push('/screen/09'));
-            }
-            return ListView(padding: const EdgeInsets.all(20), children: [
-              for (final request in requests)
-                Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Card(
-                        child: ListTile(
-                            onTap: () =>
-                                context.push('/screen/29', extra: request),
-                            leading: const CircleAvatar(
-                                backgroundColor: Color(0xFFEAF1FF),
-                                child: Icon(Icons.build_outlined,
-                                    color: AppColors.blue)),
-                            title: Text(request.serviceCategory,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800)),
-                            subtitle: Text(_status(request.status)),
-                            trailing: const Icon(Icons.chevron_right_rounded))))
-            ]);
-          }));
-  static String _status(ServiceRequestStatus status) => switch (status) {
-        ServiceRequestStatus.submitted => 'İşletmelerden teklif bekleniyor',
-        ServiceRequestStatus.offersReceived => 'Teklifler hazır',
-        ServiceRequestStatus.accepted => 'Teklif kabul edildi',
-        ServiceRequestStatus.cancelled => 'İptal edildi',
-        _ => 'İşlem devam ediyor'
-      };
+  State<RequestsScreen> createState() => _RequestsScreenState();
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty({required this.onTap});
-  final VoidCallback onTap;
+class _RequestsScreenState extends State<RequestsScreen> {
+  final _repository = ServiceRequestRepository();
+
   @override
-  Widget build(BuildContext context) => Center(
-      child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.receipt_long_outlined,
-                size: 52, color: AppColors.blue),
-            const SizedBox(height: 14),
-            const Text('Henüz servis talebiniz yok.',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 18),
-            FilledButton(onPressed: onTap, child: const Text('Talep oluştur'))
-          ])));
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppColors.surface,
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Geri',
+            onPressed: () => goBack(context),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          ),
+          title: const Text('Taleplerim',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          actions: [
+            IconButton(
+              tooltip: 'Yeni Talep',
+              onPressed: () => context.push('/screen/09'),
+              icon: const Icon(Icons.add_circle_outline_rounded),
+            ),
+            IconButton(
+              tooltip: 'İş Takibi',
+              onPressed: () => context.push('/service-tracking'),
+              icon: const Icon(Icons.track_changes_outlined),
+            ),
+          ],
+        ),
+        floatingActionButton: const KingAiFab(),
+        body: SessionGate(
+          description: 'Servis taleplerinizi görmek için giriş yapın.',
+          builder: (_) => LiveStream<List<ServiceRequestModel>>(
+            create: _repository.watchRequests,
+            builder: (context, requests) {
+              if (requests.isEmpty) {
+                return AppStateView(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Henüz servis talebiniz yok.',
+                  description:
+                      'Talep oluşturun, seçtiğiniz işletmeler size teklif göndersin.',
+                  actionLabel: 'Talep oluştur',
+                  onAction: () => context.push('/screen/09'),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(
+                    20, 20, 20, KingAiFab.listBottomPadding),
+                itemCount: requests.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (context, index) =>
+                    _RequestTile(request: requests[index]),
+              );
+            },
+          ),
+        ),
+      );
+}
+
+class _RequestTile extends StatelessWidget {
+  const _RequestTile({required this.request});
+
+  final ServiceRequestModel request;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        onTap: () => switch (request.status) {
+          ServiceRequestStatus.draft =>
+            context.push('/screen/09', extra: request),
+          ServiceRequestStatus.accepted ||
+          ServiceRequestStatus.closed =>
+            context.push('/service-tracking'),
+          _ => context.push('/screen/29?id=${request.id}', extra: request),
+        },
+        leading: const CircleAvatar(
+          backgroundColor: Color(0xFFEAF1FF),
+          child: Icon(Icons.build_outlined, color: AppColors.blue),
+        ),
+        title: Text(request.serviceCategory,
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text([
+          requestStatusLabel(request.status),
+          if (request.createdAt != null) formatDate(request.createdAt!),
+        ].join(' • ')),
+        trailing: const Icon(Icons.chevron_right_rounded),
+      ),
+    );
+  }
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 
@@ -13,13 +15,6 @@ class VehicleSelectionScreen extends StatefulWidget {
 
 class _VehicleSelectionScreenState extends State<VehicleSelectionScreen> {
   final _repository = VehicleRepository();
-  late Future<List<VehicleModel>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _repository.fetchVehicles();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +23,7 @@ class _VehicleSelectionScreenState extends State<VehicleSelectionScreen> {
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Geri',
-          onPressed: () => context.pop(),
+          onPressed: () => goBack(context),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         ),
         title: const Text(
@@ -40,78 +35,21 @@ class _VehicleSelectionScreenState extends State<VehicleSelectionScreen> {
           ),
         ),
       ),
-      body: FutureBuilder<List<VehicleModel>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.cloud_off_outlined,
-                      color: AppColors.textSecondary,
-                      size: 48,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      !_repository.isConfigured
-                          ? 'Firebase yapılandırması eksik. Araç seçimi için veri erişimi bulunamadı.'
-                          : 'Araçlar yüklenemedi.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    OutlinedButton(
-                      onPressed: () => context.push('/screen/06'),
-                      child: const Text('Araç ekle'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          final vehicles = snapshot.data ?? const <VehicleModel>[];
+      body: SessionGate(
+        description: 'Araçlarınızı görmek için giriş yapın.',
+        builder: (_) => AsyncLoader<List<VehicleModel>>(
+        load: _repository.fetchVehicles,
+        builder: (context, vehicles, reload) {
           if (vehicles.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.directions_car_outlined,
-                      color: AppColors.textSecondary,
-                      size: 48,
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Seçilebilecek kayıtlı araç bulunamadı.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    FilledButton(
-                      onPressed: () => context.push('/screen/06'),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(220, 54),
-                      ),
-                      child: const Text('Araç ekle'),
-                    ),
-                  ],
-                ),
-              ),
+            return AppStateView(
+              icon: Icons.directions_car_outlined,
+              title: 'Kayıtlı aracınız yok',
+              description: 'Araç seçebilmek için önce garajınıza araç ekleyin.',
+              actionLabel: 'Araç ekle',
+              onAction: () async {
+                await context.push('/screen/06');
+                await reload();
+              },
             );
           }
           return ListView.separated(
@@ -137,14 +75,14 @@ class _VehicleSelectionScreenState extends State<VehicleSelectionScreen> {
                   ),
                 ),
                 title: Text(
-                  '${vehicle.brand} ${vehicle.model}',
+                  vehicle.title,
                   style: const TextStyle(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 subtitle: Text(
-                  '${vehicle.plate}  •  ${vehicle.mileage} km',
+                  '${vehicle.plateLabel}  •  ${vehicle.mileage} km',
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
                 trailing: vehicle.isDefault
@@ -160,23 +98,18 @@ class _VehicleSelectionScreenState extends State<VehicleSelectionScreen> {
                   try {
                     await _repository.setDefaultVehicle(vehicle.id);
                     if (!context.mounted) return;
-                    context.pop();
-                  } catch (_) {
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Varsayılan araç seçilemedi.',
-                        ),
-                      ),
-                    );
+                    goBack(context);
+                  } catch (error) {
+                    if (context.mounted) {
+                      showMessage(context, friendlyError(error));
+                    }
                   }
                 },
               );
             },
           );
         },
-      ),
+      )),
     );
   }
 }

@@ -122,11 +122,8 @@ class ProfileRepository {
   Future<void> updateNotificationPreferences(
     NotificationPreferences preferences,
   ) async {
-    final client = _requireClient();
-    final uid = client.auth.currentUser!.id;
-    await client.from('profiles').update({
-      'notification_preferences': preferences.toMap(),
-    }).eq('id', uid);
+    await _requireClient().rpc('update_my_notification_preferences',
+        params: {'p_preferences': preferences.toMap()});
   }
 
   Future<String> uploadAvatar({

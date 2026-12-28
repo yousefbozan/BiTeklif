@@ -5,8 +5,8 @@ import 'package:king_auto/features/mechanics/data/mechanic_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  test('SupabaseConfig.useSupabaseMechanics varsayılan olarak kapalıdır', () {
-    expect(SupabaseConfig.useSupabaseMechanics, isFalse);
+  test('SupabaseConfig.useSupabaseMechanics varsayılan olarak açıktır', () {
+    expect(SupabaseConfig.useSupabaseMechanics, isTrue);
   });
 
   test('MechanicModel.fromSupabaseMap mechanic_profiles alanlarını doğru okur', () {
@@ -27,7 +27,8 @@ void main() {
     expect(mechanic.name, 'Maslak Oto Servis');
     expect(mechanic.categories, ['Mekanik', 'Periyodik bakım']);
     expect(mechanic.services, ['Mekanik', 'Periyodik bakım']);
-    expect(mechanic.isOpen, isTrue);
+    expect(mechanic.isOpen, isNull,
+        reason: 'Çalışma saati bilinmiyorsa açık/kapalı uydurulmaz.');
     expect(mechanic.verified, isTrue);
     expect(mechanic.address, 'Maslak, İstanbul');
     expect(mechanic.rating, 4.9);
@@ -40,7 +41,6 @@ void main() {
     final repository = MechanicRepository(useSupabase: true);
 
     expect(repository.isConfigured, isFalse);
-    expect(repository.isDemoMode, isFalse);
     expect(repository.uid, isNull);
     expect(await repository.favoriteIds().first, isEmpty);
     await expectLater(repository.fetchMechanics(), throwsA(isA<StateError>()));

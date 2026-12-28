@@ -31,6 +31,13 @@ class BusinessMembershipSummary {
   final String businessStatus;
   final String memberRole;
 
+  String get memberRoleLabel => switch (memberRole) {
+        'owner' => 'Sahip',
+        'admin' => 'Yönetici',
+        'mechanic' => 'Usta',
+        _ => 'Personel',
+      };
+
   factory BusinessMembershipSummary.fromMap(Map<String, dynamic> map) {
     return BusinessMembershipSummary(
       businessId: map['business_id'] as String? ?? '',

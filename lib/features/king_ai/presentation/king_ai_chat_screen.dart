@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import 'package:king_auto/features/king_ai/data/king_ai_client.dart';
 
 class KingAiChatScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
 
   @override
   void dispose() {
+    _client.close();
     _input.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -26,6 +28,16 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
   Future<void> _send([String? prompt]) async {
     final text = (prompt ?? _input.text).trim();
     if (text.isEmpty || _sending) return;
+    final availability = KingAiClient.availability;
+    if (availability != KingAiAvailability.ready) {
+      showMessage(context, availability.message);
+      return;
+    }
+    if (text.length > KingAiClient.maxMessageChars) {
+      showMessage(context,
+          'Mesaj en fazla ${KingAiClient.maxMessageChars} karakter olabilir.');
+      return;
+    }
     _input.clear();
     setState(() {
       _sending = true;
@@ -33,21 +45,31 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
       _messages.add({'role': 'assistant', 'content': ''});
     });
     try {
-      final contextMessages = _messages
-          .where((message) => message['content']!.isNotEmpty)
-          .take(_messages.length - 1)
-          .map((message) => Map<String, String>.from(message))
-          .toList();
+      // Error bubbles are for the user only and never reach the model.
+      final contextMessages = [
+        for (final message in _messages)
+          if (message['content']!.isNotEmpty && message['failed'] == null)
+            {'role': message['role']!, 'content': message['content']!}
+      ];
       await for (final delta in _client.streamReply(contextMessages)) {
         if (!mounted) return;
         setState(() => _messages.last['content'] = '${_messages.last['content']}$delta');
         _scrollToBottom();
       }
+      if (mounted && _messages.last['content']!.isEmpty) {
+        throw const KingAiException('King AI boş yanıt döndürdü. Tekrar deneyin.');
+      }
     } catch (error) {
       if (mounted) {
-        setState(() => _messages.last['content'] = error is KingAiException
-            ? error.message
-            : 'Bağlantı kurulamadı. Lütfen tekrar deneyin.');
+        setState(() {
+          final partial = _messages.last['content']!;
+          final reason = error is KingAiException
+              ? error.message
+              : 'Bağlantı kurulamadı. Lütfen tekrar deneyin.';
+          _messages.last['content'] =
+              partial.isEmpty ? reason : '$partial\n\n$reason';
+          _messages.last['failed'] = 'true';
+        });
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -75,7 +97,7 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
           CircleAvatar(
             radius: 17,
             backgroundColor: Color(0xFFEAF1FF),
-            child: Icon(Icons.auto_awesome_rounded, color: AppColors.blue, size: 19),
+            child: Icon(Icons.build_rounded, color: AppColors.blue, size: 19),
           ),
           SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -132,7 +154,7 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
   }
 
   Widget _welcome() => Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.record_voice_over_outlined, color: AppColors.blue, size: 42),
@@ -140,6 +162,13 @@ class _KingAiChatScreenState extends State<KingAiChatScreen> {
             const Text('Aracınız için buradayım', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
             const SizedBox(height: 8),
             const Text('Belirtileri anlatın; olası nedenleri ve güvenli sonraki adımları birlikte değerlendirelim.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, height: 1.4)),
+            if (KingAiClient.availability != KingAiAvailability.ready) ...[
+              const SizedBox(height: 14),
+              Text(KingAiClient.availability.message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+            ],
             const SizedBox(height: 20),
             Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
               _PromptChip(label: 'Aracımı analiz et', onTap: () => _send('Aracımı analiz et')),

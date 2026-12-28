@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/errors/friendly_error.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/app_state_view.dart';
+import '../../../core/widgets/form_sheet.dart';
+import '../../king_ai/presentation/king_ai_fab.dart';
+import '../../mechanics/data/mechanic_model.dart';
 import '../../profile/data/profile_model.dart';
 import '../../profile/data/profile_repository.dart';
 import '../data/role_workspace_repository.dart';
@@ -15,6 +21,7 @@ class RoleWorkspaceScreen extends StatefulWidget {
     this.workspaceRepository,
     this.initialProfile,
     this.initialData,
+    this.isOffline = false,
   });
 
   final AppUserRole role;
@@ -22,6 +29,7 @@ class RoleWorkspaceScreen extends StatefulWidget {
   final RoleWorkspaceRepository? workspaceRepository;
   final ProfileModel? initialProfile;
   final RoleWorkspaceData? initialData;
+  final bool isOffline;
 
   @override
   State<RoleWorkspaceScreen> createState() => _RoleWorkspaceScreenState();
@@ -63,6 +71,14 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
   }
 
   Future<void> _load() async {
+    if (widget.isOffline) {
+      setState(() {
+        _loading = false;
+        _authorized = true;
+        _errorMessage = 'Çevrimdışı moddasınız. Bağlantı sağlanınca yenileyin.';
+      });
+      return;
+    }
     if (!_profileRepository.isConfigured ||
         _profileRepository.currentUid == null) {
       setState(() {
@@ -110,10 +126,107 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _errorMessage = error is StateError
-            ? error.message
-            : 'Panel verileri şu anda yüklenemedi.';
+        _errorMessage = friendlyError(error);
       });
+    }
+  }
+
+  Future<void> _open(String route) async {
+    await context.push(route);
+    if (mounted && widget.initialProfile == null) await _load();
+  }
+
+  Future<void> _editMechanicListing() async {
+    try {
+      final listing = await _workspaceRepository.fetchMechanicListing();
+      if (!mounted) return;
+      final saved = await showFormSheet(
+        context,
+        title: 'Usta profilim',
+        description: 'Bu bilgiler usta keşif ekranında herkese görünür.',
+        fields: [
+          SheetField(
+              key: 'name',
+              label: 'Görünen ad',
+              initial: listing.displayName,
+              validate: requiredText),
+          SheetField(
+              key: 'specializations',
+              label: 'Uzmanlıklar (virgülle ayırın)',
+              initial: listing.specializations.join(', ')),
+          SheetField(
+              key: 'price',
+              label: 'Başlangıç ücreti (₺)',
+              initial: listing.startingPrice == null
+                  ? ''
+                  : formatPrice(listing.startingPrice!).replaceAll(' ₺', ''),
+              keyboard: const TextInputType.numberWithOptions(decimal: true),
+              validate: (value) =>
+                  value.trim().isNotEmpty && parsePrice(value) == null
+                      ? 'Geçerli bir tutar girin.'
+                      : null),
+          SheetField(
+              key: 'bio',
+              label: 'Hakkında',
+              initial: listing.bio ?? '',
+              maxLines: 4,
+              maxLength: 1000),
+        ],
+        submitLabel: 'Kaydet',
+        onSubmit: (values) =>
+            _workspaceRepository.saveMechanicListing(MechanicListing(
+          displayName: values['name']!,
+          bio: values['bio'],
+          specializations: values['specializations']!.split(','),
+          startingPrice: parsePrice(values['price']!),
+        )),
+      );
+      if (saved && mounted) showMessage(context, 'Usta profiliniz güncellendi.');
+    } catch (error) {
+      if (mounted) showMessage(context, friendlyError(error));
+    }
+  }
+
+  Future<void> _editBusinessListing(String businessId) async {
+    try {
+      final listing =
+          await _workspaceRepository.fetchBusinessListing(businessId);
+      if (!mounted) return;
+      final saved = await showFormSheet(
+        context,
+        title: 'Adres ve çalışma saatleri',
+        description: 'Kapalı günleri boş bırakın.',
+        fields: [
+          SheetField(
+              key: 'address',
+              label: 'Adres',
+              initial: listing.address ?? '',
+              maxLines: 2),
+          for (final day in MechanicModel.weekDays.entries)
+            SheetField(
+                key: day.key,
+                label: day.value,
+                hint: '09:00-18:00',
+                initial: listing.workingHours[day.key] ?? '',
+                keyboard: TextInputType.datetime,
+                validate: BusinessListing.validateHours),
+        ],
+        submitLabel: 'Kaydet',
+        onSubmit: (values) => _workspaceRepository.saveBusinessListing(
+          businessId,
+          BusinessListing(
+            address: values['address'],
+            workingHours: {
+              for (final day in MechanicModel.weekDays.keys) day: values[day]!
+            },
+          ),
+        ),
+      );
+      if (saved && mounted) {
+        showMessage(context, 'İşletme bilgileri güncellendi.');
+      }
+    } catch (error) {
+      if (mounted) showMessage(context, friendlyError(error));
     }
   }
 
@@ -142,11 +255,10 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
 
   Widget _buildRoleBody(BuildContext context, RoleWorkspaceData data) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+      padding: const EdgeInsets.fromLTRB(
+          20, 8, 20, KingAiFab.listBottomPadding),
       children: [
         ..._buildHeaderCards(context, data),
-        const SizedBox(height: 16),
-        ..._buildPendingNotices(data.role),
         const SizedBox(height: 16),
         ..._buildRoleActions(context, data),
         const SizedBox(height: 16),
@@ -169,7 +281,8 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
               icon: Icons.assignment_outlined,
               title: item.title,
               subtitle: item.subtitle,
-              disabledBadge: item.statusLabel,
+              badge: item.statusLabel,
+              onTap: item.route == null ? null : () => _open(item.route!),
             ),
             const SizedBox(height: 8),
           ],
@@ -187,14 +300,14 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
           ),
           const SizedBox(height: 10),
           RoleMetricCard(
-            label: 'Son Servis Talepleri',
+            label: 'Servis Talepleri',
             value: '${data.secondaryCount}',
             icon: Icons.receipt_long_outlined,
           ),
         ],
       AppUserRole.mechanic => [
           RoleMetricCard(
-            label: 'Atanan Servis İşleri',
+            label: 'Aktif Servis İşleri',
             value: '${data.primaryCount}',
             icon: Icons.build_outlined,
           ),
@@ -205,112 +318,163 @@ class _RoleWorkspaceScreenState extends State<RoleWorkspaceScreen> {
             value: '${data.primaryCount}',
             icon: Icons.local_taxi_outlined,
           ),
+          const SizedBox(height: 10),
+          RoleMetricCard(
+            label: 'Açık Vale Talepleri',
+            value: '${data.secondaryCount}',
+            icon: Icons.pending_actions_outlined,
+          ),
         ],
       AppUserRole.business => [
           RoleMetricCard(
             label: data.activeBusiness != null
-                ? '${data.activeBusiness!.businessName} (${data.activeBusiness!.memberRole})'
+                ? '${data.activeBusiness!.businessName} (${data.activeBusiness!.memberRoleLabel})'
                 : 'Aktif İşletme',
-            value: '${data.primaryCount} İş Emri',
+            value: '${data.primaryCount} aktif iş emri',
             icon: Icons.storefront_outlined,
           ),
         ],
       AppUserRole.towTruck => [
           RoleMetricCard(
-            label: 'Çekici Talepleri',
+            label: 'Aktif Çekici İşleri',
             value: '${data.primaryCount}',
             icon: Icons.local_shipping_outlined,
           ),
+          const SizedBox(height: 10),
+          RoleMetricCard(
+            label: 'Açık Çekici Talepleri',
+            value: '${data.secondaryCount}',
+            icon: Icons.pending_actions_outlined,
+          ),
         ],
     };
-  }
-
-  List<Widget> _buildPendingNotices(AppUserRole role) {
-    if (role == AppUserRole.customer || role == AppUserRole.mechanic) {
-      return const [
-        PendingRpcNoticeCard(
-          title: 'Teklif Reddetme (reject_service_quote)',
-          description:
-              'Sunucu tarafında reject_service_quote RPC\'si tamamlanana kadar teklif reddetme kapalıdır.',
-        ),
-      ];
-    }
-    if (role == AppUserRole.valet) {
-      return const [
-        PendingRpcNoticeCard(
-          title: 'Teslim / İade Onayı (confirm_pickup / confirm_return)',
-          description:
-              'Vale teslim alma ve geri teslim onay RPC\'leri tanımlanana kadar bu işlemler beklemededir.',
-        ),
-      ];
-    }
-    return const [];
   }
 
   List<Widget> _buildRoleActions(BuildContext context, RoleWorkspaceData data) {
     return switch (data.role) {
       AppUserRole.customer => [
           RoleActionRow(
-            icon: Icons.home_outlined,
-            title: 'Müşteri Ana Sayfası',
-            subtitle: 'Araçlar ve servis kısayollarına dön',
-            onTap: () => context.go('/'),
+            icon: Icons.directions_car_outlined,
+            title: 'Garajım ve Araçlarım',
+            subtitle: 'Kayıtlı araçları ve bakım pasaportunu yönet',
+            onTap: () => context.push('/screen/26'),
           ),
           const SizedBox(height: 8),
-          const RoleActionRow(
-            icon: Icons.cancel_outlined,
-            title: 'Teklifi Reddet',
-            subtitle: 'reject_service_quote RPC bağlantısı',
-            disabledBadge: 'Beklemede',
+          RoleActionRow(
+            icon: Icons.search_rounded,
+            title: 'Usta ve Servis Keşfet',
+            subtitle: 'Servisleri, puanları ve favorileri incele',
+            onTap: () => context.push('/screen/07'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.add_circle_outline_rounded,
+            title: 'Servis Talebi Oluştur',
+            subtitle: 'Aracın için ustalardan teklif iste',
+            onTap: () => context.push('/screen/09'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.receipt_long_outlined,
+            title: 'Taleplerim ve Teklifler',
+            subtitle: 'Gelen teklifleri karşılaştır ve kabul et',
+            onTap: () => context.push('/screen/21'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.track_changes_outlined,
+            title: 'İş Takibi ve Teslimat',
+            subtitle: 'Onaylı servis aşamaları ve teslimat doğrulama',
+            onTap: () => context.push('/service-tracking'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.local_taxi_outlined,
+            title: 'Vale Rezervasyonları',
+            subtitle: 'Vale talebi oluştur ve teslim kayıtlarını onayla',
+            onTap: () => context.push('/screen/54'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.local_shipping_outlined,
+            title: 'Çekici Hizmeti',
+            subtitle: 'Çekici çağır, teklifleri karşılaştır',
+            onTap: () => context.push('/screen/14'),
           ),
         ],
       AppUserRole.mechanic => [
+          for (final business in _profile?.businessMemberships ??
+              const <BusinessMembershipSummary>[])
+            if (business.businessStatus == 'active' &&
+                business.memberRole == 'mechanic') ...[
+              RoleActionRow(
+                icon: Icons.inbox_outlined,
+                title: 'Gelen Talepler',
+                subtitle: '${business.businessName} için talepler ve teklifler',
+                onTap: () => _open(
+                    '/workspace/requests?business=${business.businessId}'),
+              ),
+              const SizedBox(height: 8),
+            ],
           RoleActionRow(
             icon: Icons.track_changes_outlined,
             title: 'Servis İş Takibi',
-            subtitle: 'Onaylı iş emirlerini advance_service_job ile ilerlet',
-            onTap: () => context.push('/service-tracking'),
+            subtitle: 'İş emirlerini görüntüle ve aşamalarını ilerlet',
+            onTap: () => _open('/service-tracking'),
+          ),
+          const SizedBox(height: 8),
+          RoleActionRow(
+            icon: Icons.badge_outlined,
+            title: 'Usta Profilim',
+            subtitle: 'Uzmanlık, başlangıç ücreti ve tanıtım bilgileri',
+            onTap: _editMechanicListing,
           ),
         ],
       AppUserRole.valet => [
-          const RoleActionRow(
+          RoleActionRow(
             icon: Icons.key_outlined,
-            title: 'Araç Teslim Al (confirm_pickup)',
-            subtitle: 'Kilometre ve anahtar devir onayı',
-            disabledBadge: 'Beklemede',
-          ),
-          const SizedBox(height: 8),
-          const RoleActionRow(
-            icon: Icons.assignment_turned_in_outlined,
-            title: 'Aracı Geri Teslim Et (confirm_return)',
-            subtitle: 'Müşteri geri teslim onayı',
-            disabledBadge: 'Beklemede',
+            title: 'Vale Görevleri',
+            subtitle: 'Görev al, aracı teslim al ve geri teslim et',
+            onTap: () => _open('/workspace/valet/tasks'),
           ),
         ],
       AppUserRole.business => [
-          RoleActionRow(
-            icon: Icons.track_changes_outlined,
-            title: 'İşletme İş Emirleri',
-            subtitle: 'Aktif servis işlerini görüntüle',
-            onTap: () => context.push('/service-tracking'),
-          ),
-          const SizedBox(height: 8),
-          RoleActionRow(
-            icon: Icons.group_outlined,
-            title: 'Ekip ve Davet Yönetimi',
-            subtitle: data.activeBusiness?.memberRole == 'owner' ||
-                    data.activeBusiness?.memberRole == 'admin'
-                ? 'Yetkili yönetici erişimi aktif'
-                : 'Personel (salt-okunur) erişim',
-            onTap: () => context.go('/screen/32'),
-          ),
+          if (data.activeBusiness case final business?) ...[
+            if (business.memberRole != 'staff') ...[
+              RoleActionRow(
+                icon: Icons.inbox_outlined,
+                title: 'Gelen Talepler',
+                subtitle: 'Müşteri taleplerini incele ve teklif ver',
+                onTap: () => _open(
+                    '/workspace/requests?business=${business.businessId}'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            RoleActionRow(
+              icon: Icons.track_changes_outlined,
+              title: 'İşletme İş Emirleri',
+              subtitle: 'Servis işlerini görüntüle ve ilerlet',
+              onTap: () =>
+                  _open('/service-tracking?business=${business.businessId}'),
+            ),
+            if (business.memberRole == 'owner' ||
+                business.memberRole == 'admin') ...[
+              const SizedBox(height: 8),
+              RoleActionRow(
+                icon: Icons.schedule_outlined,
+                title: 'Adres ve Çalışma Saatleri',
+                subtitle: 'Müşterilerin gördüğü işletme bilgileri',
+                onTap: () => _editBusinessListing(business.businessId),
+              ),
+            ],
+          ],
         ],
       AppUserRole.towTruck => [
           RoleActionRow(
             icon: Icons.local_shipping_outlined,
-            title: 'Çekici Talepleri',
-            subtitle: 'Aktif çekici isteklerini incele',
-            onTap: () => context.push('/screen/14'),
+            title: 'Çekici İşleri',
+            subtitle: 'Açık taleplere teklif ver, kabul edilen işleri ilerlet',
+            onTap: () => _open('/workspace/tow-truck/tasks'),
           ),
         ],
     };
