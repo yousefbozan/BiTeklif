@@ -73,7 +73,8 @@ jobs:
             echo "::warning title=İmzalı derleme atlandı::Eksik GitHub Secrets: ${missing[*]}"
             echo "İmzalı derleme atlandı. Eksik secret'lar: ${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::Android release durduruldu; gerekli GitHub Secrets eksik."
+            exit 1
           fi
           # A server key inside a published app would bypass every RLS rule.
           node -e '
@@ -127,7 +128,7 @@ jobs:
             printf 'keyAlias=%s\n' "${ANDROID_KEY_ALIAS//\\/\\\\}"
             printf 'keyPassword=%s\n' "${ANDROID_KEY_PASSWORD//\\/\\\\}"
           } > android/key.properties
-          jq -n '{SUPABASE_URL: env.SUPABASE_URL, SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+          jq -n '{SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_ANON_KEY,
             KING_AI_BACKEND_URL: (env.KING_AI_BACKEND_URL // ""),
             TERMS_OF_USE_URL: (env.TERMS_OF_USE_URL // ""),
             KVKK_NOTICE_URL: (env.KVKK_NOTICE_URL // ""),
@@ -139,6 +140,10 @@ jobs:
       - name: APK ve AAB derle
         if: steps.secrets.outputs.ready == 'true'
         run: |
+          jq -e '(.SUPABASE_URL | type == "string" and length > 0) and (.SUPABASE_PUBLISHABLE_KEY | type == "string" and length > 0)' "$RUNNER_TEMP/app.json" >/dev/null || {
+            echo "::error::SUPABASE_URL ve SUPABASE_PUBLISHABLE_KEY release derlemesi için zorunludur."
+            exit 1
+          }
           options=(--release --no-pub --build-number="$GITHUB_RUN_NUMBER"
             --dart-define-from-file="$RUNNER_TEMP/app.json")
           if [[ "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
