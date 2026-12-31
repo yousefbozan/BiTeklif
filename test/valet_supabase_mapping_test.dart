@@ -5,8 +5,8 @@ import 'package:king_auto/features/valet/data/valet_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  test('SupabaseConfig.useSupabaseValet varsayılan olarak kapalıdır', () {
-    expect(SupabaseConfig.useSupabaseValet, isFalse);
+  test('SupabaseConfig.useSupabaseValet varsayılan olarak açıktır', () {
+    expect(SupabaseConfig.useSupabaseValet, isTrue);
   });
 
   test('ValetReservation.toSupabaseInspectionInsertMap auth userId kullanır',
@@ -32,7 +32,9 @@ void main() {
     expect(map['vehicle_id'], 'veh-uuid');
     expect(map['pickup_address'], 'Maslak Mah.');
     expect(map['inspection_center'], 'TÜVTÜRK Maslak');
-    expect(map['valet_fee'], 0);
+    expect(map.containsKey('valet_fee'), isFalse,
+        reason: 'Ücreti istemci belirleyemez.');
+    expect(map['scheduled_at'], '2026-12-29T10:00:00.000Z');
     expect(map['status'], 'created');
     expect(map.containsKey('driver_id'), isFalse);
   });
@@ -46,6 +48,8 @@ void main() {
       'inspection_center': 'Maslak İstasyon',
       'valet_fee': 750,
       'status': 'picked_up',
+      'extra_fee': 50,
+      'scheduled_at': '2026-12-29T07:00:00Z',
       'created_at': '2026-12-28T09:00:00Z',
     });
 
@@ -53,34 +57,13 @@ void main() {
     expect(item.userUid, 'user-uuid');
     expect(item.pickupAddress, 'Levent');
     expect(item.serviceAddress, 'Maslak İstasyon');
-    expect(item.fee, 750);
+    expect(item.fee, 800);
+    expect(item.scheduledAt, DateTime.utc(2026, 12, 29, 7));
     expect(item.status, ValetStatus.pickedUp);
     expect(
       ValetReservation.statusFromSupabase('delivered'),
       ValetStatus.returned,
     );
-  });
-
-  test('TransportReservation.toSupabaseTowingInsertMap auth userId kullanır',
-      () {
-    final transport = TransportReservation(
-      id: 'tr-1',
-      userUid: 'spoofed-uid',
-      valetReservationId: 'valet-uuid',
-      destinationAddress: ' İstinye Garage ',
-      scheduledAt: DateTime.utc(2026, 12, 29, 14, 0),
-      estimatedFee: 1200,
-      status: 'requested',
-    );
-
-    final map = transport.toSupabaseTowingInsertMap(
-      userId: '11111111-1111-1111-1111-111111111111',
-    );
-
-    expect(map['user_id'], '11111111-1111-1111-1111-111111111111');
-    expect(map['target_address'], 'İstinye Garage');
-    expect(map['reason'], 'valet_transport');
-    expect(map['status'], 'created');
   });
 
   test('Supabase yapılandırılmadığında ve oturum yokken vale işlemleri reddedilir',
@@ -113,15 +96,6 @@ void main() {
       fee: 500,
       status: ValetStatus.awaitingAssignment,
     );
-    final transport = TransportReservation(
-      id: 'tr-1',
-      userUid: 'spoofed',
-      valetReservationId: 'valet-1',
-      destinationAddress: 'Maslak',
-      scheduledAt: DateTime.utc(2026, 12, 29, 12, 0),
-      estimatedFee: 900,
-      status: 'requested',
-    );
 
     await expectLater(
       noSession.createReservation(reservation),
@@ -141,9 +115,6 @@ void main() {
       noSession.confirmReturn('valet-1', mileage: 1010),
       throwsA(isA<StateError>()),
     );
-    await expectLater(
-      noSession.createTransportRequest(transport),
-      throwsA(isA<StateError>()),
-    );
+    await expectLater(noSession.fetchTasks(), throwsA(isA<StateError>()));
   });
 }

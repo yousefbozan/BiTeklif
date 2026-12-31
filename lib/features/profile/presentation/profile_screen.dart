@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:king_auto/core/config/legal_document_urls.dart';
 
+import '../../../core/errors/friendly_error.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/image_input.dart';
+import '../../../core/widgets/form_sheet.dart';
+import '../../king_ai/presentation/king_ai_fab.dart';
 import '../../roles/data/role_workspace_repository.dart';
 import '../data/profile_model.dart';
 import '../data/profile_repository.dart';
@@ -73,9 +77,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _errorMessage = error is StateError
-            ? error.message
-            : 'Profil bilgileri şu anda yüklenemedi.';
+        _errorMessage = friendlyError(error);
       });
     }
   }
@@ -88,20 +90,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _pickAndUploadAvatar() async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1024,
-      imageQuality: 85,
-    );
-    if (file == null) return;
     setState(() => _busy = true);
     try {
-      final bytes = await file.readAsBytes();
-      final ext = file.name.contains('.') ? file.name.split('.').last : 'jpg';
+      final image = await pickImage(maxBytes: ProfileRepository.maxAvatarBytes);
+      if (image == null) return;
       final signedUrl = await _repository.uploadAvatar(
-        bytes: bytes,
-        fileExtension: ext,
+        bytes: image.bytes,
+        fileExtension: image.extension,
       );
       if (!mounted) return;
       setState(() {
@@ -109,89 +104,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
       _showSnack('Profil fotoğrafı güncellendi.');
     } catch (error) {
-      _showSnack(error is StateError ? error.message : 'Fotoğraf yüklenemedi.');
+      _showSnack(friendlyError(error, fallback: 'Fotoğraf yüklenemedi.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _openEditProfileSheet(ProfileModel profile) async {
-    final firstController = TextEditingController(text: profile.firstName ?? '');
-    final lastController = TextEditingController(text: profile.lastName ?? '');
-    final phoneController = TextEditingController(text: profile.phone ?? '');
-
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            24 + MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Profili Düzenle',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: firstController,
-                decoration: const InputDecoration(labelText: 'Ad'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: lastController,
-                decoration: const InputDecoration(labelText: 'Soyad'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Telefon'),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: () => Navigator.of(sheetContext).pop(true),
-                child: const Text('Kaydet'),
-              ),
-            ],
-          ),
-        );
-      },
+    final saved = await showFormSheet(
+      context,
+      title: 'Profili Düzenle',
+      fields: [
+        SheetField(key: 'first', label: 'Ad', initial: profile.firstName ?? ''),
+        SheetField(
+            key: 'last', label: 'Soyad', initial: profile.lastName ?? ''),
+        SheetField(
+          key: 'phone',
+          label: 'Telefon',
+          initial: profile.phone ?? '',
+          keyboard: TextInputType.phone,
+          validate: (value) {
+            final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+            return value.trim().isNotEmpty && digits.length < 10
+                ? 'Geçerli bir telefon numarası girin.'
+                : null;
+          },
+        ),
+      ],
+      submitLabel: 'Kaydet',
+      onSubmit: (values) => _repository.updateProfile(
+        firstName: values['first']!,
+        lastName: values['last']!,
+        phone: values['phone']!,
+      ),
     );
-
-    if (saved != true) return;
-    setState(() => _busy = true);
-    try {
-      await _repository.updateProfile(
-        firstName: firstController.text,
-        lastName: lastController.text,
-        phone: phoneController.text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _profile = profile.copyWith(
-          firstName: firstController.text.trim(),
-          lastName: lastController.text.trim(),
-          phone: phoneController.text.trim(),
-        );
-      });
-      _showSnack('Profil bilgileri kaydedildi.');
-    } catch (error) {
-      _showSnack(error is StateError ? error.message : 'Profil güncellenemedi.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    if (!saved || !mounted) return;
+    _showSnack('Profil bilgileri kaydedildi.');
+    await _loadProfile();
   }
 
   Future<void> _switchRole(
@@ -207,16 +156,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         businessId: businessId,
       );
       if (!mounted) return;
-      setState(() {
-        _profile = profile.copyWith(
-          activeRole: role,
-          activeBusinessId: businessId,
-        );
-      });
+      // Read back what the server stored, including a cleared business.
+      await _loadProfile();
       _showSnack('Aktif rol "${role.label}" olarak değiştirildi.');
     } catch (error) {
       _showSnack(
-        error is StateError ? error.message : 'Rol değiştirilemedi.',
+        friendlyError(error, fallback: 'Rol değiştirilemedi.'),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -254,7 +199,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 8),
                   const Text(
                     'Partner rolleri doğrulama sonrasında platform yöneticisi tarafından onaylanır.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    style:
+                        TextStyle(fontSize: 13, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<AppUserRole>(
@@ -277,7 +223,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         setModalState(() => selectedRole = value);
                       }
                     },
-                    decoration: const InputDecoration(labelText: 'Başvurulan Rol'),
+                    decoration:
+                        const InputDecoration(labelText: 'Başvurulan Rol'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -309,7 +256,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       _showSnack('${selectedRole.label} rolü için başvurunuz alındı.');
     } catch (error) {
-      _showSnack(error is StateError ? error.message : 'Başvuru gönderilemedi.');
+      _showSnack(friendlyError(error, fallback: 'Başvuru gönderilemedi.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -330,14 +277,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profile = profile;
       });
       _showSnack(
-        error is StateError
-            ? error.message
-            : 'Bildirim tercihleri kaydedilemedi.',
+        friendlyError(error, fallback: 'Bildirim tercihleri kaydedilemedi.'),
       );
     }
   }
 
-  void _openAgreementSheet(String title, String body) {
+  void _openAgreementSheet(String title, _AgreementDocument document) {
     showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => Padding(
@@ -356,13 +301,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              body,
+              document.placeholderText,
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.5,
                 color: AppColors.textSecondary,
               ),
             ),
+            if (document.url != null) ...[
+              const SizedBox(height: 8),
+              SelectableText(
+                document.url!,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -374,9 +329,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await _repository.signOut();
       if (!mounted) return;
-      context.go('/screen/02');
+      context.go('/auth/login');
     } catch (error) {
-      _showSnack(error is StateError ? error.message : 'Çıkış yapılamadı.');
+      _showSnack(friendlyError(error, fallback: 'Çıkış yapılamadı.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -412,6 +367,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
       body: _buildBody(),
+      floatingActionButton: const KingAiFab(),
       bottomNavigationBar: _ProfileBottomBar(
         onHome: () => context.go('/'),
         onDiscover: () => context.go('/screen/07'),
@@ -446,14 +402,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         description:
             'Profilinizi, araç kısayollarınızı ve rol tercihlerinizi yönetmek için giriş yapın.',
         actionLabel: 'Giriş Yap',
-        onAction: () => context.go('/screen/02'),
+        onAction: () => context.go('/auth/login'),
       );
     }
 
     return Stack(
       children: [
         ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          padding:
+              const EdgeInsets.fromLTRB(20, 8, 20, KingAiFab.listBottomPadding),
           children: [
             if (widget.isOffline)
               Container(
@@ -513,6 +470,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: 'Aktif ve geçmiş vale talepleri',
                   onTap: () => context.push('/screen/54'),
                 ),
+                _MenuRowData(
+                  icon: Icons.local_shipping_outlined,
+                  title: 'Çekici Talepleri',
+                  subtitle: 'Çekici talepleri ve teklifleri',
+                  onTap: () => context.push('/screen/14'),
+                ),
+                _MenuRowData(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  title: 'Mesajlar',
+                  subtitle: 'Servislerle yazışmalarınız',
+                  onTap: () => context.push('/screen/38'),
+                ),
+                _MenuRowData(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'Bildirimler',
+                  subtitle: 'Teklif, servis ve mesaj gelişmeleri',
+                  onTap: () => context.push('/screen/39'),
+                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -532,15 +507,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: 'Kullanım Koşulları',
                   onTap: () => _openAgreementSheet(
                     'Kullanım Koşulları',
-                    'SanAİ360 platformunda oluşturulan talep, teklif ve servis kayıtları kullanıcı ve ilgili yetkili işletme arasında yürütülür.',
+                    _AgreementDocument(
+                      placeholderText:
+                          'Onayli hukuki metin ve baglanti eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.termsOfUse,
+                      ),
+                    ),
                   ),
                 ),
                 _MenuRowData(
                   icon: Icons.privacy_tip_outlined,
-                  title: 'KVKK ve Gizlilik Politikası',
+                  title: 'KVKK Aydınlatma Metni',
                   onTap: () => _openAgreementSheet(
-                    'KVKK ve Gizlilik Politikası',
-                    'Kişisel verileriniz ve araç belgeleriniz yalnızca yetkili erişim sınırları ve özel depolama politikaları kapsamında işlenir.',
+                    'KVKK Aydınlatma Metni',
+                    _AgreementDocument(
+                      placeholderText:
+                          'Onayli hukuki metin ve baglanti eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.kvkkNotice,
+                      ),
+                    ),
+                  ),
+                ),
+                _MenuRowData(
+                  icon: Icons.policy_outlined,
+                  title: 'Gizlilik Politikası',
+                  onTap: () => _openAgreementSheet(
+                    'Gizlilik Politikası',
+                    _AgreementDocument(
+                      placeholderText:
+                          'Onayli gizlilik metni ve baglantisi eklendiginde bu bolum guncellenecek.',
+                      url: LegalDocumentUrls.optional(
+                        LegalDocumentUrls.privacyPolicy,
+                      ),
+                    ),
                   ),
                 ),
                 _MenuRowData(
@@ -563,6 +564,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ],
     );
   }
+}
+
+class _AgreementDocument {
+  _AgreementDocument({required this.placeholderText, this.url});
+
+  final String placeholderText;
+  final String? url;
 }
 
 class _ProfileHeaderCard extends StatelessWidget {
@@ -742,7 +750,8 @@ class _RoleContextCard extends StatelessWidget {
                 ),
               for (final membership in profile.businessMemberships)
                 ChoiceChip(
-                  label: Text('${membership.businessName} (${membership.memberRole})'),
+                  label: Text(
+                      '${membership.businessName} (${membership.memberRoleLabel})'),
                   selected: profile.activeRole == AppUserRole.business &&
                       profile.activeBusinessId == membership.businessId,
                   onSelected: busy || membership.businessStatus != 'active'
@@ -867,7 +876,9 @@ class _MenuGroupCard extends StatelessWidget {
             ListTile(
               leading: Icon(
                 items[i].icon,
-                color: items[i].destructive ? const Color(0xFFDC2626) : AppColors.navy,
+                color: items[i].destructive
+                    ? const Color(0xFFDC2626)
+                    : AppColors.navy,
               ),
               title: Text(
                 items[i].title,
@@ -878,9 +889,8 @@ class _MenuGroupCard extends StatelessWidget {
                       : AppColors.textPrimary,
                 ),
               ),
-              subtitle: items[i].subtitle != null
-                  ? Text(items[i].subtitle!)
-                  : null,
+              subtitle:
+                  items[i].subtitle != null ? Text(items[i].subtitle!) : null,
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: items[i].onTap,
             ),
@@ -927,7 +937,7 @@ class _ProfileStateView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,

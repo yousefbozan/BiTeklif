@@ -38,7 +38,8 @@ class MaintenanceRepository {
         .map((snapshot) => snapshot.docs.map(MaintenanceRecord.fromFirestore).toList());
   }
 
-  Future<void> addRecord({
+  /// Returns the id of the new record.
+  Future<String> addRecord({
     required String vehicleId,
     required String category,
     required DateTime date,
@@ -51,7 +52,7 @@ class MaintenanceRepository {
     if (useSupabase) {
       final uid = await _requireSupabaseOwner(vehicleId);
       final client = _supabaseClient!;
-      await client.from('maintenance_records').insert(
+      final record = await client.from('maintenance_records').insert(
             MaintenanceRecord.toSupabaseInsertMap(
               vehicleId: vehicleId,
               category: category,
@@ -61,7 +62,7 @@ class MaintenanceRepository {
               serviceName: serviceName,
               cost: cost,
             ),
-          );
+          ).select('id').single();
       await client
           .from('vehicles')
           .update({
@@ -70,12 +71,15 @@ class MaintenanceRepository {
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
           .eq('id', vehicleId)
-          .eq('owner_id', uid);
-      return;
+          .eq('owner_id', uid)
+          // A back-dated record must not replace a more recent maintenance.
+          .or('last_maintenance_at.is.null,'
+              'last_maintenance_at.lte.${date.toUtc().toIso8601String()}');
+      return record['id'] as String;
     }
     await _requireOwner(vehicleId);
     final vehicleRef = FirebaseFirestore.instance.collection('vehicles').doc(vehicleId);
-    await vehicleRef
+    final record = await vehicleRef
         .collection('maintenance_records')
         .add({
       'category': category,
@@ -92,6 +96,7 @@ class MaintenanceRepository {
       'lastMaintenanceMileage': mileage,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    return record.id;
   }
 
   Future<String> _requireSupabaseOwner(String vehicleId) async {

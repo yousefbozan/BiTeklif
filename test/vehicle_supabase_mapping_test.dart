@@ -6,8 +6,8 @@ import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 
 void main() {
-  test('SupabaseConfig.useSupabaseVehicles varsayılan olarak kapalıdır', () {
-    expect(SupabaseConfig.useSupabaseVehicles, isFalse);
+  test('SupabaseConfig.useSupabaseVehicles varsayılan olarak açıktır', () {
+    expect(SupabaseConfig.useSupabaseVehicles, isTrue);
   });
 
   test('VehicleModel.toSupabaseMap istemci ownerUid yerine auth ownerId kullanır', () {

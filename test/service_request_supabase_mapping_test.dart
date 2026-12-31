@@ -5,9 +5,9 @@ import 'package:king_auto/features/requests/data/service_request_repository.dart
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  test('SupabaseConfig.useSupabaseServiceRequests varsayılan olarak kapalıdır',
+  test('SupabaseConfig.useSupabaseServiceRequests varsayılan olarak açıktır',
       () {
-    expect(SupabaseConfig.useSupabaseServiceRequests, isFalse);
+    expect(SupabaseConfig.useSupabaseServiceRequests, isTrue);
   });
 
   test(

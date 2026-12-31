@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 
@@ -65,9 +67,7 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
     try {
       final uid = _repository.currentUid;
       if (uid == null) {
-        throw StateError(
-          'Araç eklemek için aktif oturum veya Firebase oturumu gereklidir.',
-        );
+        throw StateError('Aktif Supabase oturumu bulunamadı.');
       }
       final vehicle = VehicleModel(
         id: widget.vehicle?.id ?? '',
@@ -108,9 +108,8 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error is StateError
-            ? error.message
-            : 'Araç kaydedilirken bir hata oluştu.';
+        _error = friendlyError(error,
+            fallback: 'Araç kaydedilirken bir hata oluştu.');
       });
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -124,12 +123,12 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Geri',
-          onPressed: () => context.pop(),
+          onPressed: () => goBack(context, fallback: '/screen/26'),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         ),
-        title: const Text(
-          'Araç ekle',
-          style: TextStyle(
+        title: Text(
+          widget.vehicle == null ? 'Araç ekle' : 'Araç bilgilerini düzenle',
+          style: const TextStyle(
             color: AppColors.textPrimary,
             fontSize: 17,
             fontWeight: FontWeight.w800,
@@ -179,7 +178,7 @@ class _AddVehicleScreenState extends State<AddVehicleScreen> {
                           ),
                         ),
                         child: const Text(
-                          'Araç kaydı açılamadı: Firebase yapılandırması eksik.',
+                          'Araç kaydedilemez: uygulamanın sunucu yapılandırması eksik.',
                           style: TextStyle(
                             color: AppColors.textPrimary,
                             fontSize: 12,

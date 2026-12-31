@@ -20,6 +20,10 @@ class MechanicModel {
     this.verified = false,
     this.gallery = const [],
     this.hours = const {},
+    this.bio,
+    this.yearsExperience,
+    this.businessId,
+    this.businessName,
   });
 
   final String id;
@@ -39,7 +43,34 @@ class MechanicModel {
   final bool? isOpen;
   final bool verified;
   final List<String> gallery;
+  /// Turkish day name → `09:00 - 18:00`. Empty when no hours are published.
   final Map<String, String> hours;
+  final String? bio;
+  final int? yearsExperience;
+
+  /// The active business the mechanic works for; requests go to a business.
+  final String? businessId;
+  final String? businessName;
+
+  static const weekDays = <String, String>{
+    'mon': 'Pazartesi',
+    'tue': 'Salı',
+    'wed': 'Çarşamba',
+    'thu': 'Perşembe',
+    'fri': 'Cuma',
+    'sat': 'Cumartesi',
+    'sun': 'Pazar',
+  };
+
+  static Map<String, String> hoursFromJson(Object? json) {
+    if (json is! Map || json.isEmpty) return const {};
+    return {
+      for (final day in weekDays.entries)
+        day.value: json[day.key] is Map
+            ? '${json[day.key]['open']} - ${json[day.key]['close']}'
+            : 'Kapalı',
+    };
+  }
 
   factory MechanicModel.fromFirestore(DocumentSnapshot<Map<String, dynamic>> snapshot) {
     final data = snapshot.data() ?? {};
@@ -91,10 +122,41 @@ class MechanicModel {
       reviewCount: (data['review_count'] as num?)?.toInt(),
       startingPrice: number(data['starting_price']),
       distanceKm: number(data['distance_km']),
-      isOpen: (data['is_open'] ?? data['is_active']) as bool?,
+      isOpen: data['is_open'] as bool?,
       verified: (data['is_verified'] ?? data['verified']) as bool? ?? false,
       gallery: List<String>.from(data['gallery'] ?? const <String>[]),
-      hours: Map<String, String>.from(data['hours'] ?? const <String, String>{}),
+      hours: hoursFromJson(data['working_hours']),
+      bio: data['bio'] as String?,
+      yearsExperience: (data['years_experience'] as num?)?.toInt(),
+      businessId: data['business_id'] as String?,
+      businessName: data['business_name'] as String?,
     );
   }
+}
+
+class MechanicReview {
+  const MechanicReview({
+    required this.id,
+    required this.rating,
+    required this.comment,
+    required this.reviewerName,
+    this.vehicleLabel,
+    this.createdAt,
+  });
+
+  final String id;
+  final int rating;
+  final String comment;
+  final String reviewerName;
+  final String? vehicleLabel;
+  final DateTime? createdAt;
+
+  factory MechanicReview.fromMap(Map<String, dynamic> data) => MechanicReview(
+        id: data['id'] as String? ?? '',
+        rating: (data['rating'] as num?)?.toInt() ?? 0,
+        comment: data['comment'] as String? ?? '',
+        reviewerName: data['reviewer_name'] as String? ?? 'Müşteri',
+        vehicleLabel: data['vehicle_label'] as String?,
+        createdAt: DateTime.tryParse(data['created_at'] as String? ?? ''),
+      );
 }

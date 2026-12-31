@@ -1,57 +1,90 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/utils/formatters.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import '../data/valet_model.dart';
 import '../data/valet_repository.dart';
 
-class ValetReservationsScreen extends StatelessWidget {
+class ValetReservationsScreen extends StatefulWidget {
   const ValetReservationsScreen({super.key});
+
+  @override
+  State<ValetReservationsScreen> createState() =>
+      _ValetReservationsScreenState();
+}
+
+class _ValetReservationsScreenState extends State<ValetReservationsScreen> {
+  final _repository = ValetRepository();
+  bool _busy = false;
+
+  Future<void> _acknowledge(VehicleHandover handover) async {
+    setState(() => _busy = true);
+    try {
+      await _repository.acknowledgeHandover(handover.id);
+      if (mounted) showMessage(context, 'Teslim kaydı onaylandı.');
+    } catch (error) {
+      if (mounted) showMessage(context, friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
+          leading: IconButton(
+              tooltip: 'Geri',
+              onPressed: () => goBack(context),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20)),
           title: const Text('Vale rezervasyonlarım',
               style: TextStyle(fontWeight: FontWeight.w800)),
           actions: [
             IconButton(
+                tooltip: 'Yeni vale talebi',
                 onPressed: () => context.push('/screen/11'),
                 icon: const Icon(Icons.add_rounded))
           ]),
-      body: StreamBuilder<List<ValetReservation>>(
-        stream: ValetRepository().watchReservations(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
-                child: Text('Rezervasyonlar yüklenemedi: ${snapshot.error}'));
-          }
-          final reservations = snapshot.data ?? const <ValetReservation>[];
-          if (reservations.isEmpty) {
-            return Center(
-                child: FilledButton(
-                    onPressed: () => context.push('/screen/11'),
-                    child: const Text('Vale talebi oluştur')));
-          }
-          return ListView(padding: const EdgeInsets.all(20), children: [
-            for (final reservation in reservations)
-              _ReservationCard(reservation: reservation)
-          ]);
-        },
+      body: SessionGate(
+        description: 'Vale rezervasyonlarınızı görmek için giriş yapın.',
+        builder: (_) => LiveStream<List<ValetReservation>>(
+          create: _repository.watchReservations,
+          builder: (context, reservations) {
+            if (reservations.isEmpty) {
+              return AppStateView(
+                  icon: Icons.local_taxi_outlined,
+                  title: 'Vale rezervasyonunuz yok',
+                  description:
+                      'Aracınızı servise veya muayeneye sizin yerinize götürelim.',
+                  actionLabel: 'Vale talebi oluştur',
+                  onAction: () => context.push('/screen/11'));
+            }
+            return LiveStream<List<VehicleHandover>>(
+              create: _repository.watchHandovers,
+              builder: (context, handovers) => ListView.separated(
+                padding: const EdgeInsets.all(20),
+                itemCount: reservations.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (context, index) => _reservation(
+                    reservations[index],
+                    handovers
+                        .where((item) =>
+                            item.requestId == reservations[index].id)
+                        .toList()),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
-}
 
-class _ReservationCard extends StatelessWidget {
-  const _ReservationCard({required this.reservation});
-  final ValetReservation reservation;
-  @override
-  Widget build(BuildContext context) {
+  Widget _reservation(
+      ValetReservation reservation, List<VehicleHandover> handovers) {
     return Card(
-        margin: const EdgeInsets.only(bottom: 12),
         child: Padding(
             padding: const EdgeInsets.all(16),
             child:
@@ -60,96 +93,52 @@ class _ReservationCard extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               Text('Alınacak adres: ${reservation.pickupAddress}'),
+              if (reservation.scheduledAt != null)
+                Text('Alınma: ${formatDateTime(reservation.scheduledAt!)}'),
               const SizedBox(height: 8),
-              Text(_status(reservation.status),
+              Text(valetStatusLabel(reservation.rawStatus ?? ''),
                   style: const TextStyle(
                       color: AppColors.blue, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(reservation.fee == 0
-                  ? 'Ücret: fiyatlandırma bekleniyor'
-                  : 'Ücret: ${reservation.fee.toStringAsFixed(0)} TL'),
-              if (reservation.status == ValetStatus.arrived)
-                OutlinedButton(
-                    onPressed: () => _pickupDialog(context),
-                    child: const Text('Araç teslimini doğrula')),
-              if (reservation.status == ValetStatus.reachedCustomer)
-                OutlinedButton(
-                    onPressed: () => _returnDialog(context),
-                    child: const Text('Geri teslimi doğrula'))
+                  ? 'Ücret: henüz belirlenmedi'
+                  : 'Ücret: ${formatPrice(reservation.fee)}'),
+              for (final handover in handovers) _handover(handover),
             ])));
   }
 
-  static String _status(ValetStatus status) => switch (status) {
-        ValetStatus.awaitingAssignment => 'Vale bekleniyor',
-        ValetStatus.assigned => 'Vale görevlisi atandı',
-        ValetStatus.onTheWay => 'Vale yola çıktı',
-        ValetStatus.arrived => 'Vale adrese ulaştı',
-        ValetStatus.pickedUp => 'Araç teslim alındı',
-        ValetStatus.goingToService => 'Araç servise götürülüyor',
-        ValetStatus.deliveredToService => 'Araç servise teslim edildi',
-        ValetStatus.serviceCompleted => 'Servis işlemi tamamlandı',
-        ValetStatus.awaitingReturn => 'Geri teslim için vale bekleniyor',
-        ValetStatus.returning => 'Araç kullanıcıya getiriliyor',
-        ValetStatus.reachedCustomer => 'Kullanıcıya ulaşıldı',
-        ValetStatus.returned => 'Araç teslim edildi'
-      };
-  Future<void> _pickupDialog(BuildContext context) async {
-    final controller = TextEditingController();
-    final result = await showDialog<int>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Araç teslim alma'),
-                content: TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Kilometre')),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Vazgeç')),
-                  FilledButton(
-                      onPressed: () =>
-                          Navigator.pop(context, int.tryParse(controller.text)),
-                      child: const Text('Onayla'))
-                ]));
-    controller.dispose();
-    if (result == null || !context.mounted) return;
-    try {
-      await ValetRepository()
-          .confirmPickup(reservation.id, mileage: result, keyHandedOver: true);
-    } catch (error) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
-    }
-  }
-
-  Future<void> _returnDialog(BuildContext context) async {
-    final controller = TextEditingController();
-    final result = await showDialog<int>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Geri teslim'),
-                content: TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: 'Teslim kilometresi')),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Vazgeç')),
-                  FilledButton(
-                      onPressed: () =>
-                          Navigator.pop(context, int.tryParse(controller.text)),
-                      child: const Text('Onayla'))
-                ]));
-    controller.dispose();
-    if (result == null || !context.mounted) return;
-    try {
-      await ValetRepository().confirmReturn(reservation.id, mileage: result);
-    } catch (error) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
-    }
-  }
+  Widget _handover(VehicleHandover handover) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                handover.isPickup ? 'Teslim alma kaydı' : 'Geri teslim kaydı',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text([
+              if (handover.createdAt != null)
+                formatDateTime(handover.createdAt!),
+              if (handover.mileage != null) '${handover.mileage} km',
+              if (handover.fuelLevel != null) 'Yakıt: ${handover.fuelLevel}',
+              if (handover.staffName != null) handover.staffName!,
+            ].join(' • ')),
+            if (handover.damageNotes != null)
+              Text('Hasar notu: ${handover.damageNotes}'),
+            if (handover.customerConfirmed)
+              const Text('Tarafınızdan onaylandı',
+                  style: TextStyle(
+                      color: AppColors.success, fontWeight: FontWeight.w700))
+            else
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _acknowledge(handover),
+                  child: Text(handover.isPickup
+                      ? 'Teslim bilgilerini onayla'
+                      : 'Aracımı teslim aldım'),
+                ),
+              ),
+          ],
+        ),
+      );
 }

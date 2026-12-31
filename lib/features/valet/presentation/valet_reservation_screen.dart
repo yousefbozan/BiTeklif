@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/utils/formatters.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 import '../data/valet_model.dart';
 import '../data/valet_repository.dart';
 
 class ValetReservationScreen extends StatefulWidget {
-  const ValetReservationScreen({super.key, this.requestId});
+  const ValetReservationScreen(
+      {super.key, this.requestId, this.inspection = false});
   final String? requestId;
+
+  /// The same valet request, worded for a vehicle inspection station.
+  final bool inspection;
   @override
   State<ValetReservationScreen> createState() => _ValetReservationState();
 }
@@ -19,18 +26,11 @@ class _ValetReservationState extends State<ValetReservationScreen> {
   final _service = TextEditingController();
   final _note = TextEditingController();
   final _phone = TextEditingController();
-  late Future<List<VehicleModel>> _vehicles;
   VehicleModel? _vehicle;
   DateTime? _date;
   String? _time;
   String? _error;
   bool _loading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _vehicles = VehicleRepository().fetchVehicles();
-  }
 
   @override
   void dispose() {
@@ -47,31 +47,38 @@ class _ValetReservationState extends State<ValetReservationScreen> {
       backgroundColor: AppColors.surface,
       appBar: AppBar(
           leading: IconButton(
-              onPressed: () => context.pop(),
+              tooltip: 'Geri',
+              onPressed: () => goBack(context),
               icon: const Icon(Icons.arrow_back_ios_new_rounded)),
-          title: const Text('Vale rezervasyonu',
-              style: TextStyle(fontWeight: FontWeight.w800))),
-      body: FutureBuilder<List<VehicleModel>>(
-        future: _vehicles,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return const Center(child: Text('Araç bilgileri yüklenemedi.'));
-          }
-          final vehicles = snapshot.data ?? const <VehicleModel>[];
+          title: Text(
+              widget.inspection ? 'Fenni muayene valesi' : 'Vale rezervasyonu',
+              style: const TextStyle(fontWeight: FontWeight.w800))),
+      body: SessionGate(
+          description: 'Vale talebi oluşturmak için giriş yapın.',
+          builder: (_) => AsyncLoader<List<VehicleModel>>(
+        load: VehicleRepository().fetchVehicles,
+        builder: (context, vehicles, reload) {
           if (vehicles.isEmpty) {
-            return Center(
-                child: FilledButton(
-                    onPressed: () => context.push('/screen/06'),
-                    child: const Text('Önce araç ekleyin')));
+            return AppStateView(
+                icon: Icons.directions_car_outlined,
+                title: 'Önce bir araç ekleyin',
+                description: 'Vale talebi için kayıtlı araç gerekir.',
+                actionLabel: 'Araç ekle',
+                onAction: () async {
+                  await context.push('/screen/06');
+                  await reload();
+                });
           }
-          _vehicle ??= vehicles.firstWhere((item) => item.isDefault,
-              orElse: () => vehicles.first);
+          final selected = _vehicle?.id;
+          _vehicle = vehicles.firstWhere((item) => item.id == selected,
+              orElse: () => vehicles.firstWhere((item) => item.isDefault,
+                  orElse: () => vehicles.first));
           return ListView(padding: const EdgeInsets.all(20), children: [
-            const Text('Aracınız için vale talebi oluşturun',
-                style: TextStyle(
+            Text(
+                widget.inspection
+                    ? 'Aracınızı muayeneye biz götürelim'
+                    : 'Aracınız için vale talebi oluşturun',
+                style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary)),
@@ -94,8 +101,10 @@ class _ValetReservationState extends State<ValetReservationScreen> {
             const SizedBox(height: 14),
             TextField(
                 controller: _service,
-                decoration: const InputDecoration(
-                    labelText: 'Teslim edilecek servis adresi')),
+                decoration: InputDecoration(
+                    labelText: widget.inspection
+                        ? 'Muayene istasyonu'
+                        : 'Teslim edilecek servis adresi')),
             const SizedBox(height: 14),
             TextField(
                 controller: _note,
@@ -114,7 +123,7 @@ class _ValetReservationState extends State<ValetReservationScreen> {
                     color: AppColors.blue),
                 title: Text(_date == null
                     ? 'Tarih seçin'
-                    : '${_date!.day}.${_date!.month}.${_date!.year}'),
+                    : formatDate(_date!)),
                 onTap: _pickDate),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
@@ -136,7 +145,7 @@ class _ValetReservationState extends State<ValetReservationScreen> {
                 child: Padding(
                     padding: EdgeInsets.all(16),
                     child: Text(
-                        'Harita ve fiyatlandırma servisi yapılandırılmadı. Gerçek ücret alınmadan yalnızca talep gönderilebilir.'))),
+                        'Talebiniz vale görevlilerine iletilir. Uygulama üzerinden ödeme alınmaz; ücret belirlendiğinde rezervasyonunuzda görünür.'))),
             if (_error != null)
               Text(_error!, style: const TextStyle(color: Colors.red)),
             const SizedBox(height: 16),
@@ -147,7 +156,7 @@ class _ValetReservationState extends State<ValetReservationScreen> {
                     : const Text('Vale talebi gönder')),
           ]);
         },
-      ),
+      )),
     );
   }
 
@@ -170,6 +179,17 @@ class _ValetReservationState extends State<ValetReservationScreen> {
           _error = 'Lütfen adres, telefon, tarih ve saat alanlarını doldurun.');
       return;
     }
+    final scheduledAt = DateTime(_date!.year, _date!.month, _date!.day,
+        int.parse(_time!.substring(0, 2)));
+    if (scheduledAt.isBefore(DateTime.now())) {
+      setState(() =>
+          _error = 'Seçtiğiniz saat geçti. Daha ileri bir saat seçin.');
+      return;
+    }
+    if (_phone.text.replaceAll(RegExp(r'[^0-9]'), '').length < 10) {
+      setState(() => _error = 'Geçerli bir telefon numarası girin.');
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -184,13 +204,12 @@ class _ValetReservationState extends State<ValetReservationScreen> {
           pickupNote: _note.text.trim(),
           contactPhone: _phone.text.trim(),
           serviceAddress: _service.text.trim(),
-          scheduledAt: DateTime(_date!.year, _date!.month, _date!.day,
-              int.parse(_time!.substring(0, 2))),
+          scheduledAt: scheduledAt,
           fee: 0,
           status: ValetStatus.awaitingAssignment));
       if (mounted) context.go('/screen/54');
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = friendlyError(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

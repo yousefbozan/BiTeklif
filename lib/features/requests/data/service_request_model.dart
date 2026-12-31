@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 enum ServiceRequestStatus {
@@ -17,6 +19,7 @@ class ServiceRequestModel {
       required this.userUid,
       required this.vehicleId,
       required this.serviceCategory,
+      this.categoryId,
       required this.description,
       this.photoUrls = const [],
       this.preferredDate,
@@ -30,6 +33,7 @@ class ServiceRequestModel {
   final String userUid;
   final String vehicleId;
   final String serviceCategory;
+  final String? categoryId;
   final String description;
   final List<String> photoUrls;
   final DateTime? preferredDate;
@@ -100,6 +104,7 @@ class ServiceRequestModel {
       userUid: data['customer_id'] as String? ?? '',
       vehicleId: data['vehicle_id'] as String? ?? '',
       serviceCategory: (data['category_name'] ?? data['category_id']) as String? ?? '',
+      categoryId: data['category_id'] as String?,
       description: data['description'] as String? ?? '',
       photoUrls: const [],
       preferredDate: parseDate(data['preferred_at']),
@@ -128,12 +133,38 @@ class ServiceRequestModel {
   }
 }
 
+class ServiceCategory {
+  const ServiceCategory(
+      {required this.id, required this.name, this.description});
+
+  final String id;
+  final String name;
+  final String? description;
+
+  factory ServiceCategory.fromMap(Map<String, dynamic> data) => ServiceCategory(
+        id: data['id'] as String,
+        name: data['name'] as String? ?? '',
+        description: data['description'] as String?,
+      );
+}
+
+/// A picked image, already read into memory and checked for type and size.
+class RequestPhoto {
+  const RequestPhoto(
+      {required this.bytes, required this.extension, required this.mimeType});
+
+  final Uint8List bytes;
+  final String extension;
+  final String mimeType;
+}
+
 class ServiceOfferModel {
   const ServiceOfferModel(
       {required this.id,
       required this.requestId,
       required this.mechanicId,
       required this.mechanicName,
+      this.businessName,
       this.mechanicRating,
       this.reviewCount,
       required this.price,
@@ -145,6 +176,7 @@ class ServiceOfferModel {
   final String requestId;
   final String mechanicId;
   final String mechanicName;
+  final String? businessName;
   final double? mechanicRating;
   final int? reviewCount;
   final double price;
@@ -177,6 +209,7 @@ class ServiceOfferModel {
       requestId: data['request_id'] as String? ?? '',
       mechanicId: data['mechanic_id'] as String? ?? '',
       mechanicName: (data['mechanic_name'] ?? data['business_name']) as String? ?? '',
+      businessName: data['business_name'] as String?,
       mechanicRating: (data['mechanic_rating'] as num?)?.toDouble(),
       reviewCount: (data['review_count'] as num?)?.toInt(),
       price: (data['amount'] as num?)?.toDouble() ?? 0,
@@ -187,3 +220,12 @@ class ServiceOfferModel {
     );
   }
 }
+
+String requestStatusLabel(ServiceRequestStatus status) => switch (status) {
+      ServiceRequestStatus.draft => 'Taslak, henüz gönderilmedi',
+      ServiceRequestStatus.submitted => 'İşletmelerden teklif bekleniyor',
+      ServiceRequestStatus.offersReceived => 'Teklifler hazır',
+      ServiceRequestStatus.accepted => 'Teklif kabul edildi',
+      ServiceRequestStatus.closed => 'Tamamlandı',
+      ServiceRequestStatus.cancelled => 'İptal edildi',
+    };

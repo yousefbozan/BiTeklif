@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_auto/core/errors/friendly_error.dart';
 import 'package:king_auto/core/theme/app_colors.dart';
+import 'package:king_auto/core/widgets/app_state_view.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_model.dart';
 import 'package:king_auto/features/vehicle/data/vehicle_repository.dart';
 import 'package:king_auto/features/vehicle/presentation/maintenance_passport_card.dart';
@@ -17,6 +19,7 @@ class VehicleDetailsScreen extends StatefulWidget {
 class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   final _repository = VehicleRepository();
   late final TextEditingController _mileageController;
+  late VehicleModel? _vehicle = widget.vehicle;
 
   @override
   void initState() {
@@ -31,57 +34,53 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     super.dispose();
   }
 
+  /// Shows what the server stored after an edit.
+  Future<void> _refresh() async {
+    try {
+      final fresh = await _repository.fetchVehicle(_vehicle!.id);
+      if (fresh == null || !mounted) return;
+      setState(() => _vehicle = fresh);
+      _mileageController.text = '${fresh.mileage}';
+    } catch (error) {
+      if (mounted) showMessage(context, friendlyError(error));
+    }
+  }
+
   Future<void> _setDefault() async {
-    final vehicle = widget.vehicle;
+    final vehicle = _vehicle;
     if (vehicle == null) return;
     try {
       await _repository.setDefaultVehicle(vehicle.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Varsayılan araç güncellendi')),
-      );
+      showMessage(context, 'Varsayılan araç güncellendi');
+      await _refresh();
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is StateError
-                ? error.message
-                : 'Varsayılan araç güncellenemedi.',
-          ),
-        ),
-      );
+      if (mounted) showMessage(context, friendlyError(error));
     }
   }
 
   Future<void> _updateMileage() async {
-    final vehicle = widget.vehicle;
+    final vehicle = _vehicle;
+    if (vehicle == null) return;
     final mileage = int.tryParse(
       _mileageController.text.replaceAll(RegExp(r'[^0-9]'), ''),
     );
-    if (vehicle == null || mileage == null) return;
+    if (mileage == null) {
+      showMessage(context, 'Geçerli bir kilometre girin.');
+      return;
+    }
     try {
       await _repository.updateMileage(vehicle.id, mileage);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Kilometre bilgisi güncellendi')),
-      );
+      showMessage(context, 'Kilometre bilgisi güncellendi');
+      await _refresh();
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is StateError
-                ? error.message
-                : 'Kilometre bilgisi güncellenemedi.',
-          ),
-        ),
-      );
+      if (mounted) showMessage(context, friendlyError(error));
     }
   }
 
   Future<void> _deleteVehicle() async {
-    final vehicle = widget.vehicle;
+    final vehicle = _vehicle;
     if (vehicle == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -111,20 +110,13 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       if (!mounted) return;
       context.go('/screen/26');
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is StateError ? error.message : 'Araç silinemedi.',
-          ),
-        ),
-      );
+      if (mounted) showMessage(context, friendlyError(error));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final vehicle = widget.vehicle;
+    final vehicle = _vehicle;
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -143,17 +135,12 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         ),
       ),
       body: vehicle == null
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Araç bilgileri yüklenemedi.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
+          ? AppStateView(
+              icon: Icons.directions_car_outlined,
+              title: 'Araç seçilmedi',
+              description: 'Ayrıntılarını görmek için garajınızdan araç seçin.',
+              actionLabel: 'Garaja git',
+              onAction: () => context.go('/screen/26'),
             )
           : ListView(
               padding: EdgeInsets.fromLTRB(
@@ -181,7 +168,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  '${vehicle.brand} ${vehicle.model}',
+                  vehicle.title,
                   style: const TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 23,
@@ -190,7 +177,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${vehicle.modelYear}  •  ${vehicle.plate}',
+                  vehicle.plateLabel,
                   style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 13,
@@ -210,13 +197,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     value: vehicle.engineSize!,
                   ),
                 MaintenancePassportCard(
-                  vehicleId: vehicle.id,
-                  currentMileage: vehicle.mileage,
-                  nextMaintenanceDate: vehicle.nextMaintenanceDate,
-                  nextMaintenanceMileage: vehicle.nextMaintenanceMileage,
-                  inspectionDueDate: vehicle.inspectionDueDate,
-                  insuranceDueDate: vehicle.insuranceDueDate,
-                  cascoDueDate: vehicle.cascoDueDate,
+                  vehicle: vehicle,
+                  onChanged: _refresh,
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -230,7 +212,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 OutlinedButton.icon(
                   onPressed: () async {
                     final changed = await context.push<bool>('/screen/06', extra: vehicle);
-                    if (changed == true && mounted) context.go('/screen/26');
+                    if (changed == true) await _refresh();
                   },
                   icon: const Icon(Icons.edit_outlined),
                   label: const Text('Araç bilgilerini düzenle'),
@@ -254,9 +236,13 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     child: const Text('Varsayılan araç yap'),
                   ),
                 const SizedBox(height: 10),
-                TextButton(
-                  onPressed: () => context.push('/screen/28'),
-                  child: const Text('Bakım geçmişini görüntüle'),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      context.push('/vehicle-documents?vehicle=${vehicle.id}'),
+                  icon: const Icon(Icons.folder_open_outlined),
+                  label: const Text('Belgeler ve fotoğraflar'),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(54)),
                 ),
                 const SizedBox(height: 6),
                 TextButton(
@@ -299,7 +285,7 @@ class _DetailRow extends StatelessWidget {
             ),
           ),
           Text(
-            value,
+            value.trim().isEmpty ? 'Belirtilmedi' : value,
             style: const TextStyle(
               color: AppColors.textPrimary,
               fontSize: 13,

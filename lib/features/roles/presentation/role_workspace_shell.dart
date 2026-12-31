@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../king_ai/presentation/king_ai_fab.dart';
 import '../../profile/data/profile_model.dart';
 
 class RoleWorkspaceShell extends StatelessWidget {
@@ -47,6 +48,12 @@ class RoleWorkspaceShell extends StatelessWidget {
           ),
         ),
         actions: [
+          if (profile?.isPlatformAdmin == true)
+            IconButton(
+              tooltip: 'Partner başvuruları',
+              onPressed: () => context.push('/admin/partner-applications'),
+              icon: const Icon(Icons.fact_check_outlined),
+            ),
           Container(
             margin: const EdgeInsets.only(right: 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -66,12 +73,22 @@ class RoleWorkspaceShell extends StatelessWidget {
         ],
       ),
       body: _buildContent(context),
+      floatingActionButton: const KingAiFab(),
     );
   }
 
   Widget _buildContent(BuildContext context) {
     if (loading) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (errorMessage != null) {
+      return _RoleStateBanner(
+        icon: Icons.error_outline_rounded,
+        title: 'Panel yüklenemedi',
+        description: errorMessage!,
+        actionLabel: 'Tekrar Dene',
+        onAction: onRetry,
+      );
     }
     if (profile == null) {
       return _RoleStateBanner(
@@ -80,7 +97,7 @@ class RoleWorkspaceShell extends StatelessWidget {
         description:
             'Bu rol paneline erişmek için önce hesabınızla giriş yapın.',
         actionLabel: 'Giriş Yap',
-        onAction: () => context.go('/screen/02'),
+        onAction: () => context.go('/auth/login'),
       );
     }
     if (!authorized) {
@@ -93,73 +110,7 @@ class RoleWorkspaceShell extends StatelessWidget {
         onAction: () => context.go('/screen/32'),
       );
     }
-    if (errorMessage != null) {
-      return _RoleStateBanner(
-        icon: Icons.error_outline_rounded,
-        title: 'Panel yüklenemedi',
-        description: errorMessage!,
-        actionLabel: 'Tekrar Dene',
-        onAction: onRetry,
-      );
-    }
     return body;
-  }
-}
-
-class PendingRpcNoticeCard extends StatelessWidget {
-  const PendingRpcNoticeCard({
-    super.key,
-    required this.title,
-    required this.description,
-  });
-
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFDE68A)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.hourglass_top_rounded,
-            size: 20,
-            color: Color(0xFF92400E),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$title • Beklemede',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF78350F),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF92400E),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -227,18 +178,20 @@ class RoleActionRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.onTap,
-    this.disabledBadge,
+    this.badge,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
-  final String? disabledBadge;
+
+  /// Status text shown instead of the chevron.
+  final String? badge;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null && disabledBadge == null;
+    final enabled = onTap != null;
     return Material(
       color: AppColors.white,
       clipBehavior: Clip.antiAlias,
@@ -260,20 +213,23 @@ class RoleActionRow extends StatelessWidget {
           ),
         ),
         subtitle: Text(subtitle),
-        trailing: disabledBadge != null
+        trailing: badge != null
             ? Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                constraints: const BoxConstraints(maxWidth: 130),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: const Color(0xFFE8EDFA),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  disabledBadge!,
+                  badge!,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF92400E),
+                    color: AppColors.blue,
                   ),
                 ),
               )
@@ -338,7 +294,7 @@ class _RoleStateBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,

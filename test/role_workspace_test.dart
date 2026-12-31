@@ -109,7 +109,7 @@ void main() {
   });
 
   testWidgets(
-      'RoleWorkspaceScreen vale panelinde confirm_pickup/confirm_return beklemede gösterir',
+      'RoleWorkspaceScreen vale panelinde görev ekranını sunar',
       (WidgetTester tester) async {
     const valetProfile = ProfileModel(
       id: 'u2',
@@ -131,15 +131,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Vale Paneli'), findsOneWidget);
-    expect(
-      find.text('Teslim / İade Onayı (confirm_pickup / confirm_return) • Beklemede'),
-      findsOneWidget,
-    );
-    expect(find.text('Beklemede'), findsWidgets);
+    expect(find.text('Vale Görevleri'), findsOneWidget);
+    expect(find.textContaining('Beklemede'), findsNothing);
   });
 
   testWidgets(
-      'RoleWorkspaceScreen müşteri panelinde reject_service_quote beklemede gösterir',
+      'RoleWorkspaceScreen müşteri panelinde bekleyen RPC uyarısı göstermez',
       (WidgetTester tester) async {
     const customerProfile = ProfileModel(
       id: 'u1',
@@ -161,9 +158,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Müşteri Paneli'), findsOneWidget);
-    expect(
-      find.text('Teklif Reddetme (reject_service_quote) • Beklemede'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Beklemede'), findsNothing);
+    expect(find.textContaining('reject_service_quote'), findsNothing);
   });
 }

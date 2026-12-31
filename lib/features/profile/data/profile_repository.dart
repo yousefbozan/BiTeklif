@@ -42,11 +42,8 @@ class ProfileRepository {
   Future<ProfileModel> fetchProfile() async {
     final client = _requireClient();
     final uid = client.auth.currentUser!.id;
-    final profileRow = await client
-        .from('profiles')
-        .select()
-        .eq('id', uid)
-        .maybeSingle();
+    final profileRow =
+        await client.from('profiles').select().eq('id', uid).maybeSingle();
 
     final contextsRaw = await client.rpc('get_my_role_contexts');
     final contexts = contextsRaw is Map<String, dynamic>
@@ -64,7 +61,8 @@ class ProfileRepository {
         contexts['business_memberships'] as List<dynamic>? ?? const [];
     final memberships = membershipsRaw
         .whereType<Map>()
-        .map((m) => BusinessMembershipSummary.fromMap(Map<String, dynamic>.from(m)))
+        .map((m) =>
+            BusinessMembershipSummary.fromMap(Map<String, dynamic>.from(m)))
         .toList();
 
     final avatarPath = profileRow?['avatar_path'] as String?;
@@ -80,9 +78,8 @@ class ProfileRepository {
     }
 
     final prefsRaw = profileRow?['notification_preferences'];
-    final prefsMap = prefsRaw is Map
-        ? Map<String, dynamic>.from(prefsRaw)
-        : null;
+    final prefsMap =
+        prefsRaw is Map ? Map<String, dynamic>.from(prefsRaw) : null;
 
     return ProfileModel(
       id: uid,
@@ -96,10 +93,10 @@ class ProfileRepository {
       activeRole: AppUserRole.fromDb(
         (contexts['active_role'] ?? profileRow?['active_role']) as String?,
       ),
-      activeBusinessId:
-          (contexts['active_business_id'] ?? profileRow?['active_business_id'])
-              as String?,
+      activeBusinessId: (contexts['active_business_id'] ??
+          profileRow?['active_business_id']) as String?,
       roles: roles,
+      isPlatformAdmin: rolesRaw.contains('platform_admin'),
       businessMemberships: memberships,
       notificationPreferences: NotificationPreferences.fromMap(prefsMap),
     );
@@ -122,11 +119,8 @@ class ProfileRepository {
   Future<void> updateNotificationPreferences(
     NotificationPreferences preferences,
   ) async {
-    final client = _requireClient();
-    final uid = client.auth.currentUser!.id;
-    await client.from('profiles').update({
-      'notification_preferences': preferences.toMap(),
-    }).eq('id', uid);
+    await _requireClient().rpc('update_my_notification_preferences',
+        params: {'p_preferences': preferences.toMap()});
   }
 
   Future<String> uploadAvatar({

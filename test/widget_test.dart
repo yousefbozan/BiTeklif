@@ -12,13 +12,13 @@ import 'package:king_auto/features/vehicle/presentation/vehicle_selection_screen
 import 'package:king_auto/features/vehicle/presentation/vehicle_added_screen.dart';
 
 void main() {
-  testWidgets('Ana sayfa araçsız durumunu native gösterir',
+  testWidgets('Ana sayfa oturumsuzken örnek veri göstermez',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: HomeScreen()),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Henüz araç eklenmedi'), findsOneWidget);
+    expect(find.text('Araçlarınızı görmek için giriş yapın'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
   });
 
@@ -34,7 +34,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Merhaba, Ahmet'), findsOneWidget);
+    expect(find.text('Merhaba'), findsOneWidget);
     expect(find.text('Aracınız için hizmetler'), findsOneWidget);
     expect(find.text('Ana Sayfa'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
@@ -117,7 +117,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Garaj ekranı boş veri durumunu gösterir',
+  testWidgets('Garaj ekranı yapılandırma yokken nedeni gösterir',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: GarageScreen()),
@@ -126,7 +126,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(
-      find.text('Araçlar yüklenemedi'),
+      find.text('Yapılandırma eksik'),
       findsOneWidget,
     );
   });

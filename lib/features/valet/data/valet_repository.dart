@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/errors/friendly_error.dart';
 import '../../../core/supabase/supabase_config.dart';
 import 'valet_model.dart';
 
@@ -124,13 +125,19 @@ class ValetRepository {
   Future<void> confirmPickup(String id,
       {required int mileage,
       required bool keyHandedOver,
+      String? fuelLevel,
+      String? damageNotes,
       List<String> photos = const []}) async {
     _ready();
     if (useSupabase) {
-      await _ownedSupabaseValetRequest(id, uid!);
-      throw StateError(
-        'Vale teslim alma onayı için sunucu RPC desteği henüz tanımlı değil.',
-      );
+      await _call('confirm_pickup', {
+        'p_request_id': id,
+        'p_mileage': mileage,
+        'p_key_handed_over': keyHandedOver,
+        'p_fuel_level': fuelLevel,
+        'p_damage_notes': damageNotes,
+      });
+      return;
     }
     final ref = _db.collection('valetReservations').doc(id);
     final doc = await ref.get();
@@ -148,13 +155,19 @@ class ValetRepository {
   }
 
   Future<void> confirmReturn(String id,
-      {required int mileage, List<String> photos = const []}) async {
+      {required int mileage,
+      String? fuelLevel,
+      String? damageNotes,
+      List<String> photos = const []}) async {
     _ready();
     if (useSupabase) {
-      await _ownedSupabaseValetRequest(id, uid!);
-      throw StateError(
-        'Vale geri teslim onayı için sunucu RPC desteği henüz tanımlı değil.',
-      );
+      await _call('confirm_return', {
+        'p_request_id': id,
+        'p_mileage': mileage,
+        'p_fuel_level': fuelLevel,
+        'p_damage_notes': damageNotes,
+      });
+      return;
     }
     final ref = _db.collection('valetReservations').doc(id);
     final doc = await ref.get();
@@ -170,22 +183,14 @@ class ValetRepository {
     });
   }
 
+  /// Firestore rollback path only; see [TransportReservation].
   Future<void> createTransportRequest(TransportReservation reservation) async {
     _ready();
+    if (useSupabase) {
+      throw StateError('Taşıma için çekici talebi ekranını kullanın.');
+    }
     if (reservation.estimatedFee < 0) {
       throw StateError('Geçersiz taşıma ücreti.');
-    }
-    if (useSupabase) {
-      final client = _supabaseClient!;
-      final activeUid = uid!;
-      final rawValetId = reservation.valetReservationId.trim();
-      if (rawValetId.isNotEmpty) {
-        await _ownedSupabaseValetRequest(rawValetId, activeUid);
-      }
-      await client.from('towing_requests').insert(
-            reservation.toSupabaseTowingInsertMap(userId: activeUid),
-          );
-      return;
     }
     await _db.collection('transportReservations').add({
       'userUid': uid,
@@ -198,15 +203,50 @@ class ValetRepository {
     });
   }
 
-  Future<void> _ownedSupabaseValetRequest(String id, String activeUid) async {
-    final row = await _supabaseClient!
-        .from('inspection_valet_requests')
-        .select('id')
-        .eq('id', id)
-        .eq('user_id', activeUid)
-        .maybeSingle();
-    if (row == null) {
-      throw StateError('Bu rezervasyona erişim yetkiniz yok.');
+  /// Pickup and return records of the signed-in customer, newest first.
+  Stream<List<VehicleHandover>> watchHandovers() {
+    final client = _supabaseClient;
+    final activeUid = uid;
+    if (!useSupabase || client == null || activeUid == null) {
+      return Stream.value(const <VehicleHandover>[]);
+    }
+    return client
+        .from('vehicle_handover_records')
+        .stream(primaryKey: ['id'])
+        .eq('customer_id', activeUid)
+        // The change feed cannot join the assignment that names the request.
+        .asyncMap((_) async {
+          final rows = await client
+              .from('vehicle_handover_records')
+              .select('*, valet_assignments(inspection_request_id)')
+              .eq('customer_id', activeUid)
+              .order('created_at', ascending: false);
+          return rows.map(VehicleHandover.fromMap).toList();
+        });
+  }
+
+  Future<void> acknowledgeHandover(String handoverId) =>
+      _call('acknowledge_vehicle_handover', {'p_handover_id': handoverId});
+
+  Future<List<ValetTask>> fetchTasks() async {
+    _ready();
+    final rows = await _supabaseClient!.rpc('list_valet_tasks') as List;
+    return rows.cast<Map<String, dynamic>>().map(ValetTask.fromMap).toList();
+  }
+
+  Future<void> claimTask(String requestId) =>
+      _call('claim_valet_request', {'p_request_id': requestId});
+
+  Future<void> advanceTask(String requestId, String status) =>
+      _call('advance_valet_request',
+          {'p_request_id': requestId, 'p_new_status': status});
+
+  Future<void> _call(String function, Map<String, dynamic> params) async {
+    _ready();
+    try {
+      await _supabaseClient!.rpc(function, params: params);
+    } catch (error) {
+      throw StateError(friendlyError(error));
     }
   }
 }

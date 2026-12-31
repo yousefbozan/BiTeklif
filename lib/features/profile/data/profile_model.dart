@@ -31,6 +31,13 @@ class BusinessMembershipSummary {
   final String businessStatus;
   final String memberRole;
 
+  String get memberRoleLabel => switch (memberRole) {
+        'owner' => 'Sahip',
+        'admin' => 'Yönetici',
+        'mechanic' => 'Usta',
+        _ => 'Personel',
+      };
+
   factory BusinessMembershipSummary.fromMap(Map<String, dynamic> map) {
     return BusinessMembershipSummary(
       businessId: map['business_id'] as String? ?? '',
@@ -98,6 +105,7 @@ class ProfileModel {
     this.activeRole = AppUserRole.customer,
     this.activeBusinessId,
     this.roles = const [AppUserRole.customer],
+    this.isPlatformAdmin = false,
     this.businessMemberships = const [],
     this.notificationPreferences = const NotificationPreferences(),
   });
@@ -112,6 +120,7 @@ class ProfileModel {
   final AppUserRole activeRole;
   final String? activeBusinessId;
   final List<AppUserRole> roles;
+  final bool isPlatformAdmin;
   final List<BusinessMembershipSummary> businessMemberships;
   final NotificationPreferences notificationPreferences;
 
@@ -143,6 +152,7 @@ class ProfileModel {
     AppUserRole? activeRole,
     String? activeBusinessId,
     List<AppUserRole>? roles,
+    bool? isPlatformAdmin,
     List<BusinessMembershipSummary>? businessMemberships,
     NotificationPreferences? notificationPreferences,
   }) {
@@ -157,6 +167,7 @@ class ProfileModel {
       activeRole: activeRole ?? this.activeRole,
       activeBusinessId: activeBusinessId ?? this.activeBusinessId,
       roles: roles ?? this.roles,
+      isPlatformAdmin: isPlatformAdmin ?? this.isPlatformAdmin,
       businessMemberships: businessMemberships ?? this.businessMemberships,
       notificationPreferences:
           notificationPreferences ?? this.notificationPreferences,
